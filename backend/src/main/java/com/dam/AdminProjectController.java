@@ -1,0 +1,182 @@
+package com.dam;
+
+import com.dam.Responses.ProjectSummary;
+import com.dam.Responses.Task;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
+import java.time.LocalDateTime;
+import java.util.List;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
+
+/** Project details and who works on each project. ADMIN only, enforced by SecurityConfig. */
+@RestController
+@RequestMapping("/api/admin/projects")
+public class AdminProjectController {
+
+    record ProjectRequest(@NotBlank @Size(max = 200) String title, LocalDateTime startDate,
+            LocalDateTime finishDate) {}
+
+    record Member(long id, String name, String email, String phone, boolean active) {}
+
+    record Assignments(List<Member> vendors, List<Member> engineers) {}
+
+    /** The full set of vendors and engineers on the project. A missing list means none. */
+    record AssignRequest(List<Long> vendorIds, List<Long> engineerIds) {}
+
+    private static final String SUMMARY = """
+            SELECT p.id, p.title, p.start_date AS "startDate", p.finish_date AS "finishDate",
+                   count(t.id) AS "taskCount"
+            FROM project p LEFT JOIN task t ON t.project_id = p.id AND t.removed_in_import_id IS NULL
+            """;
+
+    private final JdbcClient db;
+
+    AdminProjectController(JdbcClient db) {
+        this.db = db;
+    }
+
+    /** Creates an empty project; a later .mpp upload with the same title (and no GUID) fills it with tasks. */
+    @PostMapping
+    @ResponseStatus(HttpStatus.CREATED)
+    ProjectSummary create(@Valid @RequestBody ProjectRequest request) {
+        long id = db.sql("INSERT INTO project (title, start_date, finish_date) VALUES (:t, :s, :f) RETURNING id")
+                .param("t", request.title().trim()).param("s", request.startDate()).param("f", request.finishDate())
+                .query(Long.class).single();
+        return get(id);
+    }
+
+    @GetMapping
+    List<ProjectSummary> list() {
+        return db.sql(SUMMARY + " GROUP BY p.id ORDER BY p.id").query(ProjectSummary.class).list();
+    }
+
+    @GetMapping("/{id}")
+    ProjectSummary get(@PathVariable long id) {
+        return db.sql(SUMMARY + " WHERE p.id = :id GROUP BY p.id").param("id", id).query(ProjectSummary.class)
+                .optional().orElseThrow(AdminProjectController::notFound);
+    }
+
+    /** Replaces title and dates; a null date clears it. Tasks and assignments are not touched. */
+    @PutMapping("/{id}")
+    ProjectSummary update(@PathVariable long id, @Valid @RequestBody ProjectRequest request) {
+        int changed = db.sql("UPDATE project SET title = :t, start_date = :s, finish_date = :f WHERE id = :id")
+                .param("t", request.title().trim()).param("s", request.startDate()).param("f", request.finishDate())
+                .param("id", id).update();
+        if (changed == 0) {
+            throw notFound();
+        }
+        return get(id);
+    }
+
+    /**
+     * Permanently deletes the project with its tasks, uploads and assignments. If vendors already reported
+     * progress, this answers 409 unless force=true, which also deletes that history and its attachments.
+     */
+    @DeleteMapping("/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Transactional
+    void delete(@PathVariable long id, @RequestParam(defaultValue = "false") boolean force) {
+        get(id);
+        long reports = db.sql("""
+                        SELECT count(*) FROM progress_update p JOIN task t ON t.id = p.task_id
+                        WHERE t.project_id = :id""").param("id", id).query(Long.class).single();
+        if (reports > 0 && !force) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Project has " + reports + " progress updates; use force=true to delete them too");
+        }
+        for (String sql : List.of(
+                "DELETE FROM progress_attachment WHERE progress_update_id IN (SELECT p.id FROM progress_update p"
+                        + " JOIN task t ON t.id = p.task_id WHERE t.project_id = :id)",
+                "DELETE FROM progress_update WHERE task_id IN (SELECT id FROM task WHERE project_id = :id)",
+                "DELETE FROM task WHERE project_id = :id",
+                "DELETE FROM schedule_import WHERE project_id = :id",
+                "DELETE FROM user_project WHERE project_id = :id",
+                "DELETE FROM project WHERE id = :id")) {
+            db.sql(sql).param("id", id).update();
+        }
+    }
+
+    @GetMapping("/{id}/tasks")
+    List<Task> tasks(@PathVariable long id) {
+        get(id);
+        return db.sql("""
+                        SELECT id, parent_id AS "parentId", wbs, outline_level AS "outlineLevel", name,
+                               is_summary AS "isSummary", is_milestone AS "isMilestone", start, finish,
+                               duration_days AS "durationDays", percent_complete AS "percentComplete",
+                               actual_start AS "actualStart", actual_finish AS "actualFinish"
+                        FROM task WHERE project_id = :id AND removed_in_import_id IS NULL ORDER BY mpp_id""")
+                .param("id", id).query(Task.class).list();
+    }
+
+    @GetMapping("/{id}/assignments")
+    Assignments assignments(@PathVariable long id) {
+        get(id);
+        return new Assignments(members(id, "VENDOR"), members(id, "ENGINEER"));
+    }
+
+    /** Sets the vendors and engineers on the project in one call: anyone not listed is unassigned. */
+    @PutMapping("/{id}/assignments")
+    @Transactional
+    Assignments assign(@PathVariable long id, @RequestBody AssignRequest request) {
+        get(id);
+        List<Long> vendors = distinct(request.vendorIds());
+        List<Long> engineers = distinct(request.engineerIds());
+        requireRole("vendorIds", vendors, "VENDOR");
+        requireRole("engineerIds", engineers, "ENGINEER");
+        db.sql("""
+                DELETE FROM user_project WHERE project_id = :id
+                  AND user_id IN (SELECT id FROM app_user WHERE role IN ('VENDOR', 'ENGINEER'))""")
+                .param("id", id).update();
+        for (long user : concat(vendors, engineers)) {
+            db.sql("INSERT INTO user_project (user_id, project_id) VALUES (:user, :id)")
+                    .param("user", user).param("id", id).update();
+        }
+        return assignments(id);
+    }
+
+    private List<Member> members(long projectId, String role) {
+        return db.sql("""
+                        SELECT u.id, u.name, u.email, u.phone, u.is_active AS active
+                        FROM user_project up JOIN app_user u ON u.id = up.user_id
+                        WHERE up.project_id = :id AND u.role = :role ORDER BY u.name, u.id""")
+                .param("id", projectId).param("role", role).query(Member.class).list();
+    }
+
+    private void requireRole(String field, List<Long> ids, String role) {
+        if (ids.isEmpty()) {
+            return;
+        }
+        long found = db.sql("SELECT count(*) FROM app_user WHERE id IN (:ids) AND role = :role")
+                .param("ids", ids).param("role", role).query(Long.class).single();
+        if (found != ids.size()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    field + " must all be existing " + role.toLowerCase() + " accounts");
+        }
+    }
+
+    private static List<Long> distinct(List<Long> ids) {
+        return ids == null ? List.of() : ids.stream().distinct().toList();
+    }
+
+    private static List<Long> concat(List<Long> a, List<Long> b) {
+        return java.util.stream.Stream.concat(a.stream(), b.stream()).toList();
+    }
+
+    private static ResponseStatusException notFound() {
+        return new ResponseStatusException(HttpStatus.NOT_FOUND, "Project not found");
+    }
+}

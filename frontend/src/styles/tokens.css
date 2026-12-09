@@ -1,0 +1,59 @@
+/*
+ * Spacing, size, radius and type tokens. Pages and components use the generated utilities
+ * (p-page, gap-section, w-sidebar, max-w-form, text-title, ...) and never raw values.
+ */
+
+:root {
+  --radius: 0.625rem;
+}
+
+@theme {
+  /* Spacing roles: p-*, m-*, gap-*, space-* */
+  --spacing-inline: 0.5rem;
+  --spacing-stack: 1rem;
+  --spacing-card: 1.25rem;
+  --spacing-section: 1.5rem;
+  --spacing-page: 2rem;
+  --spacing-indent: 1rem;
+
+  /* Sizes: size-*, w-*, h-* */
+  --spacing-icon: 1rem;
+  --spacing-icon-lg: 1.25rem;
+  --spacing-logo: 2rem;
+  --spacing-avatar: 2rem;
+  --spacing-sidebar: 16rem;
+  --spacing-search: 16rem;
+  --spacing-progress: 6rem;
+  --spacing-menu: 14rem;
+  --spacing-skeleton: 12rem;
+  --spacing-skeleton-line: 1rem;
+
+  /* Widths: max-w-* */
+  --container-form: 26rem;
+  --container-dialog: 32rem;
+  --container-dialog-wide: 40rem;
+  --container-content: 80rem;
+
+  /* Typography */
+  --text-title: 1.5rem;
+  --text-title--line-height: 2rem;
+  --text-title--font-weight: 600;
+  --text-subtitle: 0.875rem;
+  --text-subtitle--line-height: 1.25rem;
+  --text-stat: 2rem;
+  --text-stat--line-height: 2.5rem;
+  --text-stat--font-weight: 600;
+}
+
+@theme inline {
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+  --font-heading: var(--font-geist-sans);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+}

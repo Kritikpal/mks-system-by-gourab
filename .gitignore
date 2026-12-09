@@ -1,0 +1,16 @@
+# build output
+backend/target/
+frontend/.next/
+frontend/node_modules/
+frontend/tsconfig.tsbuildinfo
+frontend/next-env.d.ts
+
+# local config and secrets
+.env
+.env.local
+frontend/.env*
+!frontend/.env.example
+
+# tooling and scratch
+.claude/
+generated-images/

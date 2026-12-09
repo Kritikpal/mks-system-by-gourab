@@ -1,0 +1,90 @@
+import type { Role } from "@/config/roles";
+
+export interface LoginResponse {
+  token: string;
+  expiresAt: string;
+}
+
+export interface CurrentUser {
+  id: number;
+  name: string;
+  email: string | null;
+  phone: string | null;
+  role: Role;
+}
+
+export interface Project {
+  id: number;
+  title: string;
+  startDate: string | null;
+  finishDate: string | null;
+  taskCount: number;
+}
+
+export interface ProjectInput {
+  title: string;
+  startDate: string | null;
+  finishDate: string | null;
+}
+
+export interface Task {
+  id: number;
+  parentId: number | null;
+  wbs: string;
+  outlineLevel: number;
+  name: string;
+  isSummary: boolean;
+  isMilestone: boolean;
+  start: string | null;
+  finish: string | null;
+  durationDays: number | null;
+  percentComplete: number;
+  actualStart: string | null;
+  actualFinish: string | null;
+}
+
+export interface Account {
+  id: number;
+  name: string;
+  email: string | null;
+  phone: string | null;
+  active: boolean;
+}
+
+export type AccountKind = "vendors" | "engineers";
+
+export interface AccountInput {
+  name: string;
+  email: string | null;
+  phone: string | null;
+  /** Required when creating; leave out on update to keep the current password. */
+  password?: string;
+  active?: boolean;
+}
+
+export interface AccountDetail extends Account {
+  projects: { id: number; title: string }[];
+}
+
+export interface Assignments {
+  vendors: Account[];
+  engineers: Account[];
+}
+
+export interface AssignmentsInput {
+  vendorIds: number[];
+  engineerIds: number[];
+}
+
+export interface ScheduleImport {
+  id: number;
+  projectId: number;
+  projectTitle: string;
+  fileName: string;
+  fileSha256: string;
+  uploadedAt: string;
+  tasksAdded: number | null;
+  tasksUpdated: number | null;
+  tasksRemoved: number | null;
+  progressOverwritten: number | null;
+}
