@@ -69,12 +69,16 @@ class ImportApiTest {
         assumeTrue(path != null, "no -Dmpp.file given");
         byte[] bytes = Files.readAllBytes(Path.of(path));
         // Start from "never imported" inside this rolled-back transaction.
-        db.execute("TRUNCATE project, task, schedule_import, user_project, progress_update");
+        db.execute("TRUNCATE project, task, schedule_import, user_project, progress_update, progress_attachment");
 
         String first = upload(bytes);
         int projectId = JsonPath.read(first, "$.projectId");
         int added = JsonPath.read(first, "$.tasksAdded");
-        db.update("UPDATE task SET progress_source = 'MOBILE', percent_complete = 33.33 WHERE mpp_unique_id = 2");
+        // Progress inside the file is ignored: every task starts with nothing done.
+        org.junit.jupiter.api.Assertions.assertEquals(0, db.queryForObject(
+                "SELECT count(*) FROM task WHERE project_id = ? AND (percent_complete <> 0 OR done_qty <> 0)",
+                Integer.class, projectId));
+        db.update("UPDATE task SET progress_source = 'MOBILE', done_qty = 1, percent_complete = 33.33 WHERE mpp_unique_id = 2");
         db.update("""
                 INSERT INTO task (project_id, mpp_unique_id, mpp_id, wbs, outline_level, name)
                 VALUES (?, 999999, 999, 'x', 1, 'gone')""", projectId);
@@ -84,7 +88,9 @@ class ImportApiTest {
         org.junit.jupiter.api.Assertions.assertEquals(0, (int) JsonPath.read(second, "$.tasksAdded"));
         org.junit.jupiter.api.Assertions.assertEquals(added, (int) JsonPath.read(second, "$.tasksUpdated"));
         org.junit.jupiter.api.Assertions.assertEquals(1, (int) JsonPath.read(second, "$.tasksRemoved"));
-        org.junit.jupiter.api.Assertions.assertEquals(1, (int) JsonPath.read(second, "$.progressOverwritten"));
+        // Done quantity entered in the app survives a re-import.
+        org.junit.jupiter.api.Assertions.assertEquals(1, db.queryForObject(
+                "SELECT done_qty FROM task WHERE project_id = ? AND mpp_unique_id = 2", Integer.class, projectId));
 
         mvc.perform(get("/api/admin/projects/" + projectId + "/tasks").header("Authorization", token))
                 .andExpect(jsonPath("$.length()").value(added));

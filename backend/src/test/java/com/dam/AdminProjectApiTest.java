@@ -97,7 +97,8 @@ class AdminProjectApiTest {
         as(admin, get("/api/admin/projects/" + project)).andExpect(status().isNotFound());
         assertEquals(0, db.queryForObject("SELECT count(*) FROM user_project WHERE project_id = ?",
                 Integer.class, project));
-        assertEquals(0, db.queryForObject("SELECT count(*) FROM progress_attachment", Integer.class));
+        assertEquals(0, db.queryForObject(
+                "SELECT count(*) FROM progress_attachment WHERE progress_update_id = ?", Integer.class, update));
         as(admin, delete("/api/admin/projects/" + project)).andExpect(status().isNotFound());
     }
 }

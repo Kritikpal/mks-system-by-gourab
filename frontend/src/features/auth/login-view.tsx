@@ -3,12 +3,12 @@
 import { Loader2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
+import { PasswordInput } from "@/components/common/password-input";
 import { Brand } from "@/components/layout/brand";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { APP_TAGLINE } from "@/config/env";
 import { ROUTES } from "@/config/routes";
 import { errorMessage } from "@/lib/format";
 import { useAuth } from "@/providers/auth-provider";
@@ -47,7 +47,6 @@ export function LoginView() {
         <CardHeader>
           <Brand />
           <CardTitle>Sign in</CardTitle>
-          <CardDescription>{APP_TAGLINE}</CardDescription>
         </CardHeader>
         <CardContent>
           <form onSubmit={handleSubmit} className={ui.formStack}>
@@ -64,9 +63,8 @@ export function LoginView() {
               </Field>
               <Field>
                 <FieldLabel htmlFor="password">Password</FieldLabel>
-                <Input
+                <PasswordInput
                   id="password"
-                  type="password"
                   autoComplete="current-password"
                   value={password}
                   onChange={(event) => setPassword(event.target.value)}

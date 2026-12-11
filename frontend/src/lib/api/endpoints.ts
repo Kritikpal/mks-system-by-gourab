@@ -8,6 +8,8 @@ import type {
   AssignmentsInput,
   CurrentUser,
   LoginResponse,
+  ProgressEntry,
+  ProgressStatus,
   Project,
   ProjectInput,
   ScheduleImport,
@@ -22,6 +24,7 @@ export const queryKeys = {
   accounts: (kind: AccountKind) => ["accounts", kind] as const,
   imports: (projectId: number) => ["imports", projectId] as const,
   allImports: ["imports"] as const,
+  progress: (status?: ProgressStatus) => ["progress", status ?? "ALL"] as const,
 };
 
 export const authApi = {
@@ -38,6 +41,9 @@ export const projectsApi = {
   remove: (id: number, force: boolean) =>
     apiSend<void>("DELETE", `/api/admin/projects/${id}${force ? "?force=true" : ""}`),
   tasks: (id: number) => apiGet<Task[]>(`/api/admin/projects/${id}/tasks`),
+  /** Downloads the schedule rebuilt from the database as MS Project XML. */
+  exportSchedule: (project: Project) =>
+    apiDownload(`/api/admin/projects/${project.id}/export`, `${project.title}.xml`),
   assignments: (id: number) => apiGet<Assignments>(`/api/admin/projects/${id}/assignments`),
   assign: (id: number, input: AssignmentsInput) =>
     apiSend<Assignments>("PUT", `/api/admin/projects/${id}/assignments`, input),
@@ -52,6 +58,12 @@ export const importsApi = {
     return apiUpload<ScheduleImport>("/api/admin/imports", form);
   },
   download: (item: ScheduleImport) => apiDownload(`/api/admin/imports/${item.id}/file`, item.fileName),
+};
+
+export const progressApi = {
+  list: (status?: ProgressStatus) => apiGet<ProgressEntry[]>(`/api/admin/progress${status ? `?status=${status}` : ""}`),
+  download: (entryId: number, file: { id: number; fileName: string }) =>
+    apiDownload(`/api/admin/progress/${entryId}/attachments/${file.id}`, file.fileName),
 };
 
 export const accountsApi = {

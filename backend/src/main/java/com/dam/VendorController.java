@@ -1,7 +1,6 @@
 package com.dam;
 
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.NotNull;
@@ -40,18 +39,22 @@ import org.springframework.web.server.ResponseStatusException;
 @RequestMapping("/api/vendor")
 public class VendorController {
 
-    /** A null actualStart or actualFinish keeps the current value. recordedAt is when it was entered on the device. */
+    /**
+     * doneQty is the total done so far, in the task's unit; the percent is calculated from it.
+     * A null actualStart or actualFinish keeps the current value. recordedAt is when it was entered on the device.
+     */
     record ProgressRequest(
-            @NotNull @DecimalMin("0") @DecimalMax("100") @Digits(integer = 3, fraction = 2) BigDecimal percentComplete,
+            @NotNull @DecimalMin("0") @Digits(integer = 11, fraction = 3) BigDecimal doneQty,
             LocalDateTime actualStart, LocalDateTime actualFinish,
             @Size(max = 1000) String remark, OffsetDateTime recordedAt) {}
 
-    private record TaskState(boolean summary, LocalDateTime actualStart, LocalDateTime actualFinish) {}
+    private record TaskState(boolean summary, BigDecimal qty, LocalDateTime actualStart, LocalDateTime actualFinish) {}
 
     private static final String TASK_FIELDS = """
             SELECT t.id, t.parent_id AS "parentId", t.wbs, t.outline_level AS "outlineLevel", t.name,
                    t.is_summary AS "isSummary", t.is_milestone AS "isMilestone", t.start, t.finish,
-                   t.duration_days AS "durationDays", t.percent_complete AS "percentComplete",
+                   t.duration_days AS "durationDays", t.qty, t.unit, t.done_qty AS "doneQty",
+                   t.percent_complete AS "percentComplete",
                    t.actual_start AS "actualStart", t.actual_finish AS "actualFinish"
             FROM task t
             """;
@@ -64,10 +67,12 @@ public class VendorController {
 
     private final JdbcTemplate db;
     private final ProgressStore progress;
+    private final EmailNotifier notifier;
 
-    VendorController(JdbcTemplate db, ProgressStore progress) {
+    VendorController(JdbcTemplate db, ProgressStore progress, EmailNotifier notifier) {
         this.db = db;
         this.progress = progress;
+        this.notifier = notifier;
     }
 
     @GetMapping("/projects")
@@ -96,13 +101,19 @@ public class VendorController {
             @Valid @RequestPart("data") ProgressRequest request,
             @RequestPart(value = "files", required = false) List<MultipartFile> files) {
         long userId = userId(token);
-        TaskState task = db.query("SELECT t.is_summary, t.actual_start, t.actual_finish " + MY_TASK,
-                        (row, i) -> new TaskState(row.getBoolean(1),
-                                row.getObject(2, LocalDateTime.class), row.getObject(3, LocalDateTime.class)),
+        TaskState task = db.query("SELECT t.is_summary, t.qty, t.start, t.finish " + MY_TASK,
+                        (row, i) -> new TaskState(row.getBoolean(1), row.getBigDecimal(2),
+                                row.getObject(3, LocalDateTime.class), row.getObject(4, LocalDateTime.class)),
                         taskId, userId)
                 .stream().findFirst().orElseThrow(() -> notFound("Task"));
         if (task.summary()) {
             throw badRequest("Progress cannot be set on a summary task");
+        }
+        if (task.qty().signum() == 0) {
+            throw badRequest("This task has no quantity, so progress cannot be entered");
+        }
+        if (request.doneQty().compareTo(task.qty()) > 0) {
+            throw badRequest("doneQty is more than the task quantity " + task.qty().stripTrailingZeros().toPlainString());
         }
         LocalDateTime start = request.actualStart() != null ? request.actualStart() : task.actualStart();
         LocalDateTime finish = request.actualFinish() != null ? request.actualFinish() : task.actualFinish();
@@ -117,11 +128,12 @@ public class VendorController {
 
         long id = db.queryForObject("""
                 INSERT INTO progress_update
-                    (user_id, task_id, percent_complete, actual_start, actual_finish, remark, recorded_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id""", Long.class,
-                userId, taskId, request.percentComplete(), request.actualStart(), request.actualFinish(),
-                request.remark(), recordedAt);
+                    (user_id, task_id, done_qty, percent_complete, actual_start, actual_finish, remark, recorded_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id""", Long.class,
+                userId, taskId, request.doneQty(), ProgressRollup.percent(request.doneQty(), task.qty()),
+                request.actualStart(), request.actualFinish(), request.remark(), recordedAt);
         progress.saveFiles(id, attachments);
+        notifier.progressReported(id); // sent only after this transaction commits
         return progress.find("WHERE p.id = ?", id).get(0);
     }
 

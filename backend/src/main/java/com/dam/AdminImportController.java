@@ -29,8 +29,7 @@ public class AdminImportController {
     private static final String IMPORT_FIELDS = """
             SELECT i.id, i.project_id AS "projectId", p.title AS "projectTitle", i.file_name AS "fileName",
                    i.file_sha256 AS "fileSha256", i.uploaded_at AS "uploadedAt", i.tasks_added AS "tasksAdded",
-                   i.tasks_updated AS "tasksUpdated", i.tasks_removed AS "tasksRemoved",
-                   i.progress_overwritten AS "progressOverwritten"
+                   i.tasks_updated AS "tasksUpdated", i.tasks_removed AS "tasksRemoved"
             FROM schedule_import i JOIN project p ON p.id = i.project_id
             """;
 

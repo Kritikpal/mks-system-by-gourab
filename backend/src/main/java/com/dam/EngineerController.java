@@ -36,19 +36,21 @@ public class EngineerController {
 
     record Rejection(@NotBlank @Size(max = 1000) String remark) {}
 
-    private record Pending(long taskId, String status, java.math.BigDecimal percent, LocalDateTime start,
+    private record Pending(long taskId, String status, java.math.BigDecimal doneQty, LocalDateTime start,
             LocalDateTime finish, java.time.OffsetDateTime recordedAt) {}
 
-    private record TaskState(LocalDateTime start, LocalDateTime finish, boolean removed) {}
+    private record TaskState(long projectId, LocalDateTime start, LocalDateTime finish, boolean removed) {}
 
     private static final Set<String> STATUSES = Set.of("PENDING", "APPROVED", "REJECTED");
 
     private final JdbcTemplate db;
     private final ProgressStore progress;
+    private final ProgressRollup rollup;
 
-    EngineerController(JdbcTemplate db, ProgressStore progress) {
+    EngineerController(JdbcTemplate db, ProgressStore progress, ProgressRollup rollup) {
         this.db = db;
         this.progress = progress;
+        this.rollup = rollup;
     }
 
     @GetMapping("/projects")
@@ -100,10 +102,10 @@ public class EngineerController {
             @Valid @RequestBody(required = false) Approval request) {
         Pending update = lockPending(id, userId(token));
         TaskState task = db.queryForObject("""
-                SELECT actual_start, actual_finish, removed_in_import_id IS NOT NULL
+                SELECT project_id, start, finish, removed_in_import_id IS NOT NULL
                 FROM task WHERE id = ? FOR UPDATE""",
-                (row, i) -> new TaskState(row.getObject(1, LocalDateTime.class),
-                        row.getObject(2, LocalDateTime.class), row.getBoolean(3)), update.taskId());
+                (row, i) -> new TaskState(row.getLong(1), row.getObject(2, LocalDateTime.class),
+                        row.getObject(3, LocalDateTime.class), row.getBoolean(4)), update.taskId());
         if (task.removed()) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "The task was removed from the schedule; reject this update");
         }
@@ -111,7 +113,7 @@ public class EngineerController {
         LocalDateTime finish = update.finish() != null ? update.finish() : task.finish();
         if (start != null && finish != null && finish.isBefore(start)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "actualFinish is before the task's actualStart; reject this update");
+                    "The finish is before the task's start; reject this update");
         }
         boolean stale = db.queryForObject("""
                 SELECT EXISTS (SELECT 1 FROM progress_update WHERE task_id = ? AND status = 'APPROVED'
@@ -120,9 +122,10 @@ public class EngineerController {
         review(id, token, "APPROVED", request == null ? null : request.remark(), !stale);
         if (!stale) {
             db.update("""
-                    UPDATE task SET percent_complete = ?, actual_start = ?, actual_finish = ?,
+                    UPDATE task SET done_qty = LEAST(?, qty), start = ?, finish = ?,
                            progress_source = 'MOBILE', progress_updated_at = now()
-                    WHERE id = ?""", update.percent(), start, finish, update.taskId());
+                    WHERE id = ?""", update.doneQty(), start, finish, update.taskId());
+            rollup.recalculate(task.projectId());
         }
         return progress.find("WHERE p.id = ?", id).get(0);
     }
@@ -139,7 +142,7 @@ public class EngineerController {
     /** Locks the update so two engineers cannot decide it twice; 404 if not in a mapped project, 409 if decided. */
     private Pending lockPending(long id, long userId) {
         Pending update = db.query("""
-                        SELECT p.task_id, p.status, p.percent_complete, p.actual_start, p.actual_finish, p.recorded_at
+                        SELECT p.task_id, p.status, p.done_qty, p.actual_start, p.actual_finish, p.recorded_at
                         FROM progress_update p JOIN task t ON t.id = p.task_id
                         JOIN user_project up ON up.project_id = t.project_id
                         WHERE p.id = ? AND up.user_id = ? FOR UPDATE OF p""",

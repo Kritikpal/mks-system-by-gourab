@@ -10,6 +10,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
+import org.mpxj.CustomField;
 import org.mpxj.Duration;
 import org.mpxj.FieldType;
 import org.mpxj.ProjectField;
@@ -23,7 +24,10 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
 
-/** Turns an .mpp file into column-name to value maps matching the database tables. */
+/**
+ * Turns an .mpp file into column-name to value maps matching the database tables.
+ * Progress in the file (% complete, actual dates) is ignored: progress is entered in the app as done quantity.
+ */
 @Component
 public class MppReader {
 
@@ -49,6 +53,9 @@ public class MppReader {
             throw unreadable(null);
         }
         ProjectProperties properties = file.getProjectProperties();
+        // The columns are found by the names the author gave them, so another file may use other spare columns.
+        FieldType qtyField = fieldByAlias(file, "QTY", TaskField.NUMBER2);
+        FieldType unitField = fieldByAlias(file, "Unit", TaskField.TEXT1);
         List<MppTask> tasks = new ArrayList<>();
         for (Task task : file.getTasks()) {
             // ID 0 is MS Project's own whole-project summary row; blank rows have no name.
@@ -58,7 +65,7 @@ public class MppReader {
             Task parent = task.getParentTask();
             Integer parentId = parent == null || parent.getID() == null || parent.getID() == 0
                     ? null : parent.getUniqueID();
-            tasks.add(new MppTask(task.getUniqueID(), parentId, taskColumns(task, properties)));
+            tasks.add(new MppTask(task.getUniqueID(), parentId, taskColumns(task, properties, qtyField, unitField)));
         }
         if (tasks.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "The file has no tasks");
@@ -93,7 +100,16 @@ public class MppReader {
         return c;
     }
 
-    private Map<String, Object> taskColumns(Task t, ProjectProperties p) {
+    private static FieldType fieldByAlias(ProjectFile file, String alias, FieldType fallback) {
+        for (CustomField custom : file.getCustomFields()) {
+            if (alias.equalsIgnoreCase(custom.getAlias()) && custom.getFieldType() instanceof TaskField) {
+                return custom.getFieldType();
+            }
+        }
+        return fallback;
+    }
+
+    private Map<String, Object> taskColumns(Task t, ProjectProperties p, FieldType qtyField, FieldType unitField) {
         Map<String, Object> c = new LinkedHashMap<>();
         c.put("mpp_unique_id", t.getUniqueID());
         c.put("guid", t.getGUID());
@@ -102,6 +118,8 @@ public class MppReader {
         c.put("outline_number", t.getOutlineNumber());
         c.put("outline_level", t.getOutlineLevel() == null ? 1 : t.getOutlineLevel());
         c.put("name", t.getName());
+        c.put("qty", quantity(t.get(qtyField)));
+        c.put("unit", t.get(unitField) == null ? "" : t.get(unitField).toString().trim());
         c.put("notes", t.getNotes());
         c.put("is_summary", t.getSummary());
         c.put("is_milestone", t.getMilestone());
@@ -131,11 +149,6 @@ public class MppReader {
         c.put("baseline_start", t.getBaselineStart());
         c.put("baseline_finish", t.getBaselineFinish());
         c.put("baseline_duration_days", days(t.getBaselineDuration(), p));
-        c.put("percent_complete", percent(t.getPercentageComplete(), BigDecimal.ZERO));
-        c.put("actual_start", t.getActualStart());
-        c.put("actual_finish", t.getActualFinish());
-        c.put("activity_percent_complete", percent(t.getActivityPercentComplete(), null));
-        c.put("percent_work_complete", percent(t.getPercentageWorkComplete(), null));
         c.put("actual_duration_days", days(t.getActualDuration(), p));
         c.put("remaining_duration_days", days(t.getRemainingDuration(), p));
         c.put("complete_through", t.getCompleteThrough());
@@ -158,8 +171,12 @@ public class MppReader {
                         .setScale(4, RoundingMode.HALF_UP);
     }
 
-    private static BigDecimal percent(Number value, BigDecimal fallback) {
-        return value == null ? fallback : BigDecimal.valueOf(value.doubleValue()).setScale(2, RoundingMode.HALF_UP);
+    /** A missing or negative quantity becomes 0, which means the task has no measurable quantity. */
+    private static BigDecimal quantity(Object value) {
+        if (!(value instanceof Number n) || n.doubleValue() < 0) {
+            return BigDecimal.ZERO.setScale(3);
+        }
+        return BigDecimal.valueOf(n.doubleValue()).setScale(3, RoundingMode.HALF_UP);
     }
 
     /** Every field with a value, for the mpp_raw column. */

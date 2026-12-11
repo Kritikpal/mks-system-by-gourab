@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title th:text="${subject}">Progress waiting for review</title>
+</head>
+<body style="margin:0;padding:0;background-color:#F3F0E8;">
+  <!-- Preview text shown next to the subject in the inbox -->
+  <div style="display:none;max-height:0;overflow:hidden;opacity:0;color:#F3F0E8;"
+       th:text="${vendor} + ' reported progress on ' + ${task} + '. It is waiting for your review.'">Preview</div>
+
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#F3F0E8;">
+    <tr>
+      <td align="center" style="padding:32px 16px;">
+        <table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0"
+               style="width:100%;max-width:600px;">
+
+          <!-- Brand bar -->
+          <tr>
+            <td style="background-color:#101828;padding:22px 32px;border-radius:14px 14px 0 0;">
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+                <tr>
+                  <td style="font-family:Georgia,'Times New Roman',serif;font-size:20px;letter-spacing:4px;color:#FFFFFF;text-transform:uppercase;"
+                      th:text="${appName}">Prabaha</td>
+                  <td align="right" style="font-family:'Segoe UI',Helvetica,Arial,sans-serif;font-size:11px;letter-spacing:2px;color:#D9B26A;text-transform:uppercase;">
+                    Progress update
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+          <tr><td style="background-color:#B8893B;height:3px;line-height:3px;font-size:0;">&nbsp;</td></tr>
+
+          <!-- Card -->
+          <tr>
+            <td style="background-color:#FFFFFF;padding:36px 32px 8px 32px;border-left:1px solid #E8E3D6;border-right:1px solid #E8E3D6;">
+              <span style="display:inline-block;background-color:#FFF4DB;color:#8A5A00;font-family:'Segoe UI',Helvetica,Arial,sans-serif;font-size:11px;font-weight:600;letter-spacing:1.5px;text-transform:uppercase;padding:6px 12px;border-radius:999px;">
+                Waiting for review
+              </span>
+              <h1 style="margin:18px 0 8px 0;font-family:Georgia,'Times New Roman',serif;font-size:28px;line-height:36px;font-weight:normal;color:#101828;">
+                <span th:text="${vendor}">Vendor</span> reported progress
+              </h1>
+              <p style="margin:0;font-family:'Segoe UI',Helvetica,Arial,sans-serif;font-size:15px;line-height:24px;color:#6B7280;">
+                A new update on <strong style="color:#1F2937;" th:text="${project}">Project</strong> needs an engineer to approve or reject it.
+              </p>
+            </td>
+          </tr>
+
+          <!-- Task and progress -->
+          <tr>
+            <td style="background-color:#FFFFFF;padding:24px 32px 8px 32px;border-left:1px solid #E8E3D6;border-right:1px solid #E8E3D6;">
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"
+                     style="background-color:#FAF8F3;border:1px solid #E8E3D6;border-radius:12px;">
+                <tr>
+                  <td style="padding:24px;">
+                    <div style="font-family:'Segoe UI',Helvetica,Arial,sans-serif;font-size:11px;letter-spacing:2px;text-transform:uppercase;color:#B8893B;font-weight:600;"
+                         th:text="'Task ' + ${wbs}">Task 1.1</div>
+                    <div style="margin-top:6px;font-family:Georgia,'Times New Roman',serif;font-size:21px;line-height:28px;color:#101828;"
+                         th:text="${task}">Task name</div>
+
+                    <div th:if="${hasQty}">
+                      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:22px;">
+                        <tr>
+                          <td style="font-family:Georgia,'Times New Roman',serif;font-size:40px;line-height:44px;color:#0F766E;"
+                              th:text="${percent} + '%'">25%</td>
+                          <td align="right" valign="bottom"
+                              style="font-family:'Segoe UI',Helvetica,Arial,sans-serif;font-size:14px;line-height:22px;color:#4B5563;">
+                            <strong style="color:#1F2937;" th:text="${done}">400</strong>
+                            of <span th:text="${total} + ' ' + ${unit}">1,601 Sqmts</span> done
+                          </td>
+                        </tr>
+                      </table>
+                      <!-- Progress bar: a filled cell and an empty cell whose widths add up to 100% -->
+                      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"
+                             style="margin-top:12px;background-color:#E8E3D6;border-radius:999px;">
+                        <tr>
+                          <td th:if="${percentInt > 0}" th:attr="width=${percentInt} + '%'" bgcolor="#0F766E"
+                              style="background-color:#0F766E;height:10px;line-height:10px;font-size:0;border-radius:999px;">&nbsp;</td>
+                          <td th:if="${percentInt < 100}" th:attr="width=${100 - percentInt} + '%'"
+                              style="height:10px;line-height:10px;font-size:0;">&nbsp;</td>
+                        </tr>
+                      </table>
+                    </div>
+                    <div th:unless="${hasQty}"
+                         style="margin-top:16px;font-family:'Segoe UI',Helvetica,Arial,sans-serif;font-size:14px;line-height:22px;color:#4B5563;">
+                      This task has no quantity in the schedule.
+                    </div>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <!-- Remark -->
+          <tr th:if="${remark != null}">
+            <td style="background-color:#FFFFFF;padding:16px 32px 0 32px;border-left:1px solid #E8E3D6;border-right:1px solid #E8E3D6;">
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+                <tr>
+                  <td style="background-color:#FAF8F3;border-radius:10px;padding:16px 20px;">
+                    <div style="font-family:'Segoe UI',Helvetica,Arial,sans-serif;font-size:11px;letter-spacing:2px;text-transform:uppercase;color:#6B7280;font-weight:600;">Remark</div>
+                    <div style="margin-top:6px;font-family:Georgia,'Times New Roman',serif;font-size:16px;line-height:26px;font-style:italic;color:#1F2937;white-space:pre-wrap;">
+                      <span style="color:#B8893B;">&ldquo;</span><span th:text="${remark}">Remark</span><span style="color:#B8893B;">&rdquo;</span>
+                    </div>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <!-- Details -->
+          <tr>
+            <td style="background-color:#FFFFFF;padding:28px 32px 36px 32px;border-left:1px solid #E8E3D6;border-right:1px solid #E8E3D6;border-bottom:1px solid #E8E3D6;border-radius:0 0 14px 14px;">
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"
+                     style="font-family:'Segoe UI',Helvetica,Arial,sans-serif;font-size:14px;line-height:22px;">
+                <tr>
+                  <td style="padding:12px 0;border-top:1px solid #E8E3D6;color:#6B7280;width:38%;">Reported by</td>
+                  <td style="padding:12px 0;border-top:1px solid #E8E3D6;color:#1F2937;font-weight:600;" th:text="${vendor}">Vendor</td>
+                </tr>
+                <tr>
+                  <td style="padding:12px 0;border-top:1px solid #E8E3D6;color:#6B7280;">Project</td>
+                  <td style="padding:12px 0;border-top:1px solid #E8E3D6;color:#1F2937;font-weight:600;" th:text="${project}">Project</td>
+                </tr>
+                <tr>
+                  <td style="padding:12px 0;border-top:1px solid #E8E3D6;color:#6B7280;">Reported at</td>
+                  <td style="padding:12px 0;border-top:1px solid #E8E3D6;color:#1F2937;font-weight:600;" th:text="${reportedAt}">1 Jan 2026, 10:00 IST</td>
+                </tr>
+                <tr>
+                  <td style="padding:12px 0;border-top:1px solid #E8E3D6;border-bottom:1px solid #E8E3D6;color:#6B7280;">Update reference</td>
+                  <td style="padding:12px 0;border-top:1px solid #E8E3D6;border-bottom:1px solid #E8E3D6;color:#1F2937;font-weight:600;" th:text="'#' + ${updateId}">#1</td>
+                </tr>
+              </table>
+              <p style="margin:24px 0 0 0;font-family:'Segoe UI',Helvetica,Arial,sans-serif;font-size:14px;line-height:22px;color:#4B5563;">
+                Open the <span th:text="${appName}">Prabaha</span> app to approve or reject this update.
+                The task changes only after you approve it.
+              </p>
+            </td>
+          </tr>
+
+          <!-- Footer -->
+          <tr>
+            <td align="center" style="padding:24px 16px 0 16px;font-family:'Segoe UI',Helvetica,Arial,sans-serif;font-size:12px;line-height:18px;color:#9CA3AF;">
+              You get this email because you are an engineer on
+              <span th:text="${project}">Project</span>.<br>
+              This is an automated message. Please do not reply to it.
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>

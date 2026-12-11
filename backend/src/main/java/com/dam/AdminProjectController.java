@@ -5,9 +5,15 @@ import com.dam.Responses.Task;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.util.List;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -44,9 +50,11 @@ public class AdminProjectController {
             """;
 
     private final JdbcClient db;
+    private final ProjectExporter exporter;
 
-    AdminProjectController(JdbcClient db) {
+    AdminProjectController(JdbcClient db, ProjectExporter exporter) {
         this.db = db;
+        this.exporter = exporter;
     }
 
     /** Creates an empty project; a later .mpp upload with the same title (and no GUID) fills it with tasks. */
@@ -116,10 +124,31 @@ public class AdminProjectController {
         return db.sql("""
                         SELECT id, parent_id AS "parentId", wbs, outline_level AS "outlineLevel", name,
                                is_summary AS "isSummary", is_milestone AS "isMilestone", start, finish,
-                               duration_days AS "durationDays", percent_complete AS "percentComplete",
+                               duration_days AS "durationDays", qty, unit, done_qty AS "doneQty",
+                               percent_complete AS "percentComplete",
                                actual_start AS "actualStart", actual_finish AS "actualFinish"
                         FROM task WHERE project_id = :id AND removed_in_import_id IS NULL ORDER BY mpp_id""")
                 .param("id", id).query(Task.class).list();
+    }
+
+    /**
+     * Generates a Microsoft Project file from the project's current tasks and progress and downloads it.
+     * The format is MS Project XML (.xml), because the binary .mpp format cannot be written.
+     */
+    @GetMapping("/{id}/export")
+    ResponseEntity<byte[]> export(@PathVariable long id) throws IOException {
+        byte[] bytes = exporter.export(id);
+        if (bytes == null) {
+            throw notFound();
+        }
+        String title = db.sql("SELECT title FROM project WHERE id = :id").param("id", id)
+                .query(String.class).single();
+        return ResponseEntity.ok()
+                .contentType(MediaType.APPLICATION_XML)
+                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
+                        .filename(title.replaceAll("[\\\\/:*?\"<>|]", "_") + ".xml", StandardCharsets.UTF_8)
+                        .build().toString())
+                .body(bytes);
     }
 
     @GetMapping("/{id}/assignments")

@@ -4,6 +4,7 @@ export const ROUTES = {
   admin: "/admin",
   projects: "/admin/projects",
   project: (id: number | string): string => `/admin/projects/${id}`,
+  progress: "/admin/progress",
   vendors: "/admin/vendors",
   engineers: "/admin/engineers",
 } as const;

@@ -1,10 +1,11 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, Pencil, Trash2, Users } from "lucide-react";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { ArrowLeft, Download, Pencil, Trash2, Users } from "lucide-react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
+import { toast } from "sonner";
 import { PageHeader } from "@/components/layout/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -29,6 +30,10 @@ export function ProjectDetailView() {
   const router = useRouter();
   const project = useQuery({ queryKey: queryKeys.project(id), queryFn: () => projectsApi.get(id), enabled: Number.isFinite(id) });
   const assignments = useQuery({ queryKey: queryKeys.assignments(id), queryFn: () => projectsApi.assignments(id), enabled: Number.isFinite(id) });
+  const exporting = useMutation({
+    mutationFn: projectsApi.exportSchedule,
+    onError: (failure) => toast.error(errorMessage(failure)),
+  });
   const [editing, setEditing] = useState(false);
   const [assigning, setAssigning] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -63,6 +68,10 @@ export function ProjectDetailView() {
             <Button variant="outline" nativeButton={false} render={<Link href={ROUTES.projects} />}>
               <ArrowLeft className={ui.icon} />
               Projects
+            </Button>
+            <Button variant="outline" disabled={exporting.isPending} onClick={() => exporting.mutate(data)}>
+              <Download className={ui.icon} />
+              Export
             </Button>
             <Button variant="outline" onClick={() => setAssigning(true)}>
               <Users className={ui.icon} />

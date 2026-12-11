@@ -19,15 +19,18 @@ public class ImportService {
 
     private final JdbcTemplate db;
     private final MppReader reader;
+    private final ProgressRollup rollup;
 
-    ImportService(JdbcTemplate db, MppReader reader) {
+    ImportService(JdbcTemplate db, MppReader reader, ProgressRollup rollup) {
         this.db = db;
         this.reader = reader;
+        this.rollup = rollup;
     }
 
     /**
-     * Creates the project on first upload, otherwise updates it. The file wins over mobile progress.
-     * Tasks missing from the file are kept and marked as removed.
+     * Creates the project on first upload, otherwise updates it. Only the schedule and the quantity come from the
+     * file; done quantity and progress entered in the app are kept. Tasks missing from the file are kept and
+     * marked as removed.
      */
     @Transactional
     public long importFile(String fileName, byte[] bytes) {
@@ -51,23 +54,19 @@ public class ImportService {
         Map<Integer, Long> ids = new HashMap<>();
         int added = 0;
         int updated = 0;
-        int overwritten = 0;
         for (MppTask task : schedule.tasks()) {
             Map<String, Object> columns = task.columns();
             columns.put("last_import_id", importId);
             columns.put("removed_in_import_id", null);
-            columns.put("progress_source", "MPP");
             Long id = existing.get(task.uniqueId());
             if (id == null) {
                 columns.put("project_id", projectId);
                 id = insert("task", columns);
                 added++;
             } else {
-                overwritten += replacesMobileProgress(id, columns) ? 1 : 0;
                 update("task", id, columns);
                 updated++;
             }
-            db.update("UPDATE task SET progress_updated_at = now() WHERE id = ?", id);
             ids.put(task.uniqueId(), id);
         }
         // Parents are linked after every task has its database ID.
@@ -85,9 +84,12 @@ public class ImportService {
             }
         }
 
+        // The quantity may have changed, so the percents are calculated again from the kept done quantity.
+        rollup.recalculate(projectId);
+
         db.update("""
-                UPDATE schedule_import SET tasks_added = ?, tasks_updated = ?, tasks_removed = ?,
-                       progress_overwritten = ? WHERE id = ?""", added, updated, removed, overwritten, importId);
+                UPDATE schedule_import SET tasks_added = ?, tasks_updated = ?, tasks_removed = ?
+                WHERE id = ?""", added, updated, removed, importId);
         return importId;
     }
 
@@ -103,16 +105,6 @@ public class ImportService {
         }
         update("project", found.get(0), project);
         return found.get(0);
-    }
-
-    private boolean replacesMobileProgress(long taskId, Map<String, Object> file) {
-        return db.queryForObject("""
-                SELECT count(*) FROM task WHERE id = ? AND progress_source <> 'MPP'
-                  AND (percent_complete IS DISTINCT FROM ?
-                    OR actual_start IS DISTINCT FROM ?::timestamp
-                    OR actual_finish IS DISTINCT FROM ?::timestamp)""",
-                Integer.class, taskId, file.get("percent_complete"),
-                file.get("actual_start"), file.get("actual_finish")) > 0;
     }
 
     // Table and column names come only from code, never from the uploaded file; values are bound parameters.

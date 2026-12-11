@@ -1,6 +1,7 @@
 package com.dam;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -17,6 +18,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
@@ -31,6 +33,7 @@ class VendorProgressApiTest {
     @Autowired MockMvc mvc;
     @Autowired JdbcTemplate db;
     @Autowired PasswordEncoder passwords;
+    @MockitoBean EmailNotifier notifier;
     @Value("${app.admin.email}") String adminEmail;
     @Value("${app.admin.password}") String adminPassword;
 
@@ -64,8 +67,8 @@ class VendorProgressApiTest {
 
     private long task(long project, int uniqueId, boolean summary) {
         return insert("""
-                INSERT INTO task (project_id, mpp_unique_id, mpp_id, wbs, outline_level, name, is_summary)
-                VALUES (?, ?, ?, '1', 1, 'task', ?)""", project, uniqueId, uniqueId, summary);
+                INSERT INTO task (project_id, mpp_unique_id, mpp_id, wbs, outline_level, name, is_summary, qty, unit)
+                VALUES (?, ?, ?, '1', 1, 'task', ?, 100, 'Cum')""", project, uniqueId, uniqueId, summary);
     }
 
     @Test
@@ -86,9 +89,10 @@ class VendorProgressApiTest {
         String outsiderToken = logIn(outsiderEmail, password);
 
         String body = report(vendorToken, leaf,
-                "{\"percentComplete\":40,\"actualStart\":\"2026-02-01T08:00:00\"}")
+                "{\"doneQty\":40,\"actualStart\":\"2026-02-01T08:00:00\"}")
                 .andReturn().getResponse().getContentAsString();
         int first = JsonPath.read(body, "$.id");
+        verify(notifier).progressReported(first); // the engineers are told about the new report
         int file = JsonPath.read(body, "$.attachments[0].id");
 
         mvc.perform(get("/api/engineer/progress?status=PENDING").header("Authorization", engineerToken))
@@ -119,14 +123,14 @@ class VendorProgressApiTest {
 
         // Entered earlier on an offline device: approved into history, but the task keeps the newer value.
         int old = JsonPath.read(report(vendorToken, leaf,
-                "{\"percentComplete\":20,\"recordedAt\":\"2020-01-01T00:00:00Z\"}")
+                "{\"doneQty\":20,\"recordedAt\":\"2020-01-01T00:00:00Z\"}")
                 .andReturn().getResponse().getContentAsString(), "$.id");
         decide(engineerToken, old, "approve", "")
                 .andExpect(jsonPath("$.applied").value(false));
         assertEquals(40, db.queryForObject("SELECT percent_complete FROM task WHERE id = ?", Integer.class, leaf));
 
         // A rejection needs a reason and leaves the task alone.
-        int bad = JsonPath.read(report(vendorToken, leaf, "{\"percentComplete\":90}")
+        int bad = JsonPath.read(report(vendorToken, leaf, "{\"doneQty\":90}")
                 .andReturn().getResponse().getContentAsString(), "$.id");
         decide(engineerToken, bad, "reject", "{}").andExpect(status().isBadRequest());
         decide(engineerToken, bad, "reject", "{\"remark\":\"photo does not match\"}")
@@ -159,24 +163,27 @@ class VendorProgressApiTest {
                 .andExpect(jsonPath("$.length()").value(2));
         mvc.perform(get("/api/vendor/projects/" + other + "/tasks").header("Authorization", token))
                 .andExpect(status().isNotFound());
-        report(token, hidden, "{\"percentComplete\":10}").andExpect(status().isNotFound());
+        report(token, hidden, "{\"doneQty\":10}").andExpect(status().isNotFound());
         mvc.perform(get("/api/vendor/tasks/" + hidden + "/progress").header("Authorization", token))
                 .andExpect(status().isNotFound());
 
-        report(token, summary, "{\"percentComplete\":10}").andExpect(status().isBadRequest());
-        report(token, leaf, "{\"percentComplete\":101}").andExpect(status().isBadRequest());
+        report(token, summary, "{\"doneQty\":10}").andExpect(status().isBadRequest());
+        report(token, leaf, "{\"doneQty\":101}").andExpect(status().isBadRequest());
+        long noQty = task(mine, 3, false);
+        db.update("UPDATE task SET qty = 0, unit = '' WHERE id = ?", noQty);
+        report(token, noQty, "{\"doneQty\":1}").andExpect(status().isBadRequest());
         report(token, leaf, "{}").andExpect(status().isBadRequest());
         report(token, leaf, """
-                {"percentComplete":10,"actualStart":"2026-02-02T08:00:00","actualFinish":"2026-02-01T08:00:00"}""")
+                {"doneQty":10,"actualStart":"2026-02-02T08:00:00","actualFinish":"2026-02-01T08:00:00"}""")
                 .andExpect(status().isBadRequest());
 
         // An attachment is required.
         mvc.perform(multipart("/api/vendor/tasks/" + leaf + "/progress")
-                .file(new MockMultipartFile("data", "", "application/json", "{\"percentComplete\":5}".getBytes()))
+                .file(new MockMultipartFile("data", "", "application/json", "{\"doneQty\":5}".getBytes()))
                 .header("Authorization", token)).andExpect(status().isBadRequest());
 
         // Reported progress waits for an engineer: the task itself does not change.
-        report(token, leaf, "{\"percentComplete\":40,\"actualStart\":\"2026-02-01T08:00:00\",\"remark\":\"ok\"}")
+        report(token, leaf, "{\"doneQty\":40,\"actualStart\":\"2026-02-01T08:00:00\",\"remark\":\"ok\"}")
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.status").value("PENDING"))
                 .andExpect(jsonPath("$.attachments.length()").value(1))
@@ -191,6 +198,6 @@ class VendorProgressApiTest {
         mvc.perform(get("/api/vendor/projects")).andExpect(status().isUnauthorized());
 
         db.update("DELETE FROM user_project WHERE user_id = ?", vendor);
-        report(token, leaf, "{\"percentComplete\":70}").andExpect(status().isNotFound());
+        report(token, leaf, "{\"doneQty\":70}").andExpect(status().isNotFound());
     }
 }

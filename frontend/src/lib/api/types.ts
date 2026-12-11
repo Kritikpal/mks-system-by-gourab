@@ -38,6 +38,9 @@ export interface Task {
   start: string | null;
   finish: string | null;
   durationDays: number | null;
+  qty: number;
+  unit: string;
+  doneQty: number;
   percentComplete: number;
   actualStart: string | null;
   actualFinish: string | null;
@@ -76,6 +79,29 @@ export interface AssignmentsInput {
   engineerIds: number[];
 }
 
+export type ProgressStatus = "PENDING" | "APPROVED" | "REJECTED";
+
+export interface ProgressEntry {
+  id: number;
+  taskId: number;
+  wbs: string;
+  taskName: string;
+  projectTitle: string;
+  updatedBy: string;
+  status: ProgressStatus;
+  doneQty: number;
+  percentComplete: number;
+  actualStart: string | null;
+  actualFinish: string | null;
+  remark: string | null;
+  receivedAt: string;
+  reviewedBy: string | null;
+  reviewedAt: string | null;
+  reviewRemark: string | null;
+  applied: boolean;
+  attachments: { id: number; fileName: string; contentType: string | null; size: number }[];
+}
+
 export interface ScheduleImport {
   id: number;
   projectId: number;
@@ -86,5 +112,4 @@ export interface ScheduleImport {
   tasksAdded: number | null;
   tasksUpdated: number | null;
   tasksRemoved: number | null;
-  progressOverwritten: number | null;
 }

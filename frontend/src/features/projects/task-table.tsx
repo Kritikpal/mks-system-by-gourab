@@ -12,7 +12,12 @@ import { formatDate } from "@/lib/format";
 import { buildTaskTree } from "@/lib/task-tree";
 import { ui } from "@/styles/classes";
 
-const COLUMNS = 5;
+const COLUMNS = 7;
+
+/** Blank for tasks with no quantity (folders and tasks without QTY in the schedule). */
+function quantity(value: number, unit: string, total = value): string {
+  return total > 0 ? `${value.toLocaleString()} ${unit}`.trim() : "";
+}
 
 export function TaskTable({ projectId }: { projectId: number }) {
   const tasks = useQuery({ queryKey: queryKeys.tasks(projectId), queryFn: () => projectsApi.tasks(projectId) });
@@ -37,6 +42,8 @@ export function TaskTable({ projectId }: { projectId: number }) {
           <TableHead>Task</TableHead>
           <TableHead>Start</TableHead>
           <TableHead>Finish</TableHead>
+          <TableHead>Qty</TableHead>
+          <TableHead>Done</TableHead>
           <TableHead>Progress</TableHead>
         </TableRow>
       </TableHeader>
@@ -73,6 +80,8 @@ export function TaskTable({ projectId }: { projectId: number }) {
               </TableCell>
               <TableCell className={ui.tableCellMuted}>{formatDate(task.start)}</TableCell>
               <TableCell className={ui.tableCellMuted}>{formatDate(task.finish)}</TableCell>
+              <TableCell className={ui.tableCellMuted}>{quantity(task.qty, task.unit)}</TableCell>
+              <TableCell className={ui.tableCellMuted}>{quantity(task.qty > 0 ? task.doneQty : 0, task.unit, task.qty)}</TableCell>
               <TableCell>
                 <div className={ui.row}>
                   <Progress value={task.percentComplete} className={ui.progressBar} />

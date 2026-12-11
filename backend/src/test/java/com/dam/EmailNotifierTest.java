@@ -1,0 +1,192 @@
+package com.dam;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+import jakarta.mail.Message.RecipientType;
+import jakarta.mail.MessagingException;
+import jakarta.mail.Multipart;
+import jakarta.mail.Part;
+import jakarta.mail.Session;
+import jakarta.mail.internet.MimeMessage;
+import java.math.BigDecimal;
+import java.time.OffsetDateTime;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.mockito.ArgumentMatchers;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mail.MailSendException;
+import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.transaction.annotation.Transactional;
+import org.thymeleaf.TemplateEngine;
+
+/** Runs against the configured database; every change is rolled back. No real email is sent. */
+@SpringBootTest
+@Transactional
+class EmailNotifierTest {
+
+    @Autowired JdbcTemplate db;
+    @Autowired TemplateEngine templates;
+
+    private long insert(String sql, Object... args) {
+        return db.queryForObject(sql + " RETURNING id", Long.class, args);
+    }
+
+    private long user(String name, String role, String email, boolean active) {
+        return insert("INSERT INTO app_user (name, email, password_hash, role, is_active) VALUES (?, ?, 'x', ?, ?)",
+                name, email, role, active);
+    }
+
+    private EmailNotifier notifier(JavaMailSender sender, boolean enabled) {
+        @SuppressWarnings("unchecked")
+        ObjectProvider<JavaMailSender> provider = mock(ObjectProvider.class);
+        when(provider.getIfAvailable()).thenReturn(sender);
+        return new EmailNotifier(db, provider, templates, enabled, "dam@example.com", "Prabaha");
+    }
+
+    private static JavaMailSender mailSender() throws MessagingException {
+        JavaMailSender sender = mock(JavaMailSender.class);
+        when(sender.createMimeMessage()).thenAnswer(call -> new MimeMessage((Session) null));
+        return sender;
+    }
+
+    private static String to(MimeMessage message) {
+        try {
+            return message.getRecipients(RecipientType.TO)[0].toString();
+        } catch (MessagingException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** The text of each part of the email, by content type: "text/plain" and "text/html". */
+    private static Map<String, String> parts(Part part) throws Exception {
+        Map<String, String> found = new HashMap<>();
+        Object content = part.getContent();
+        if (content instanceof Multipart multipart) {
+            for (int i = 0; i < multipart.getCount(); i++) {
+                found.putAll(parts(multipart.getBodyPart(i)));
+            }
+        } else {
+            // A message that was never sent has no headers yet, so the type is read from the data handler.
+            String type = part.getDataHandler().getContentType().toLowerCase();
+            found.put(type.startsWith("text/html") ? "text/html" : "text/plain", (String) content);
+        }
+        return found;
+    }
+
+    /** A project with a vendor, a mapped engineer, a second mapped engineer, an inactive one and an outsider. */
+    private long seededReport(String remark) {
+        long project = insert("INSERT INTO project (title) VALUES ('Daya')");
+        long vendor = user("Vendor Vik", "VENDOR", "vendor@example.com", true);
+        for (long mapped : List.of(vendor, user("E1", "ENGINEER", "e1@example.com", true),
+                user("E2", "ENGINEER", "e2@example.com", true),
+                user("Gone", "ENGINEER", "gone@example.com", false))) {
+            db.update("INSERT INTO user_project VALUES (?, ?)", mapped, project);
+        }
+        user("Outsider", "ENGINEER", "outsider@example.com", true);
+        long task = insert("""
+                INSERT INTO task (project_id, mpp_unique_id, mpp_id, wbs, outline_level, name, qty, unit)
+                VALUES (?, 1, 1, '2.1.1', 3, 'Sheet pile', 1601, 'Sqmts')""", project);
+        return insert("""
+                INSERT INTO progress_update (user_id, task_id, done_qty, percent_complete, remark, recorded_at)
+                VALUES ((SELECT id FROM app_user WHERE email = 'vendor@example.com'), ?, 400, 24.98, ?, now())""",
+                task, remark);
+    }
+
+    private static EmailNotifier.Report report(BigDecimal qty, BigDecimal done, BigDecimal percent, String remark) {
+        return new EmailNotifier.Report(7, 1, "Proj", "Vik", "1.1", "Survey", qty, "Cum", done, percent, remark,
+                OffsetDateTime.now());
+    }
+
+    @Test
+    void emailsEveryActiveEngineerOfTheProjectWithHtmlAndPlainText() throws Exception {
+        JavaMailSender sender = mailSender();
+        long update = seededReport("Piling done on the left bay");
+
+        notifier(sender, true).sendProgressReported(update);
+
+        ArgumentCaptor<MimeMessage> sent = ArgumentCaptor.forClass(MimeMessage.class);
+        verify(sender, times(2)).send(sent.capture());
+        assertEquals(List.of("e1@example.com", "e2@example.com"), sent.getAllValues().stream().map(EmailNotifierTest::to).toList());
+        MimeMessage first = sent.getAllValues().get(0);
+        assertEquals("dam@example.com", first.getFrom()[0].toString());
+        assertEquals("Progress waiting for review: Daya - 2.1.1 Sheet pile", first.getSubject());
+
+        Map<String, String> body = parts(first);
+        String text = body.get("text/plain");
+        assertTrue(text.contains("Vendor Vik reported progress on the project Daya."), text);
+        assertTrue(text.contains("Done: 400 of 1,601 Sqmts (24.98%)"), text);
+        assertTrue(text.contains("Remark: Piling done on the left bay"), text);
+
+        String html = body.get("text/html");
+        assertTrue(html.contains("Vendor Vik"), html);
+        assertTrue(html.contains("Sheet pile"), html);
+        assertTrue(html.contains("24.98%"), html);
+        assertTrue(html.contains("400") && html.contains("1,601 Sqmts"), html);
+        assertTrue(html.contains("Piling done on the left bay"), html);
+        assertTrue(html.contains("width=\"24%\"") && html.contains("width=\"76%\""), "progress bar widths");
+    }
+
+    @Test
+    void oneBadAddressDoesNotStopTheOthers() throws Exception {
+        JavaMailSender sender = mailSender();
+        doThrow(new MailSendException("rejected")).when(sender)
+                .send(ArgumentMatchers.<MimeMessage>argThat(m -> to(m).equals("e1@example.com")));
+        long update = seededReport(null);
+
+        notifier(sender, true).sendProgressReported(update);
+
+        verify(sender, times(2)).send(any(MimeMessage.class));
+    }
+
+    @Test
+    void doesNothingWhenOffOrWithoutAMailServer() throws Exception {
+        JavaMailSender sender = mailSender();
+        long update = seededReport(null);
+
+        notifier(sender, false).progressReported(update);
+        notifier(null, true).sendProgressReported(update);
+
+        verifyNoInteractions(sender);
+    }
+
+    @Test
+    void htmlEscapesWhatAVendorTypedAndShowsNoQuantityLineWhenThereIsNone() {
+        EmailNotifier.Report noQty = report(BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
+                "<script>alert(1)</script> & more");
+
+        String html = notifier(null, true).html(noQty);
+
+        assertFalse(html.contains("<script>"), html);
+        assertTrue(html.contains("&lt;script&gt;alert(1)&lt;/script&gt; &amp; more"), html);
+        assertTrue(html.contains("This task has no quantity in the schedule."), html);
+        assertFalse(html.contains("width=\"0%\""), html);
+        assertFalse(EmailNotifier.plainText(noQty).contains("Done:"));
+    }
+
+    @Test
+    void progressBarIsFullAtOneHundredPercentAndSubjectStaysOnOneLine() {
+        EmailNotifier.Report full = new EmailNotifier.Report(7, 1, "Proj", "Vik", "1.1", "Survey\r\nBcc: x@evil.com",
+                BigDecimal.TEN, "Cum", BigDecimal.TEN, new BigDecimal("100.00"), null, OffsetDateTime.now());
+
+        String html = notifier(null, true).html(full);
+
+        assertTrue(html.contains("width=\"100%\""), html);
+        assertFalse(html.contains("This task has no quantity"), html);
+        assertFalse(EmailNotifier.subject(full).contains("\n") || EmailNotifier.subject(full).contains("\r"));
+    }
+}

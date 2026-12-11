@@ -27,13 +27,13 @@ class ProgressStore {
     static final long MAX_FILE_BYTES = 10L * 1024 * 1024;
 
     private static final String SELECT = """
-            SELECT p.id, p.task_id AS "taskId", t.name AS "taskName", u.name AS "updatedBy", p.status,
-                   p.percent_complete AS "percentComplete", p.actual_start AS "actualStart",
+            SELECT p.id, p.task_id AS "taskId", t.wbs, t.name AS "taskName", pr.title AS "projectTitle", u.name AS "updatedBy", p.status,
+                   p.done_qty AS "doneQty", p.percent_complete AS "percentComplete", p.actual_start AS "actualStart",
                    p.actual_finish AS "actualFinish", p.remark, p.recorded_at AS "recordedAt",
                    p.received_at AS "receivedAt", r.name AS "reviewedBy", p.reviewed_at AS "reviewedAt",
                    p.review_remark AS "reviewRemark", p.applied, NULL AS attachments
-            FROM progress_update p JOIN task t ON t.id = p.task_id JOIN app_user u ON u.id = p.user_id
-                 LEFT JOIN app_user r ON r.id = p.reviewed_by
+            FROM progress_update p JOIN task t ON t.id = p.task_id JOIN project pr ON pr.id = t.project_id
+                 JOIN app_user u ON u.id = p.user_id LEFT JOIN app_user r ON r.id = p.reviewed_by
             """;
 
     private final JdbcClient db;

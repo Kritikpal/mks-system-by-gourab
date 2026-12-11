@@ -10,7 +10,7 @@ import { importsApi, queryKeys } from "@/lib/api/endpoints";
 import { errorMessage, formatCount, formatDateTime } from "@/lib/format";
 import { ui } from "@/styles/classes";
 
-const COLUMNS = 5;
+const COLUMNS = 4;
 
 export function ImportHistoryTable({ projectId }: { projectId: number }) {
   const imports = useQuery({ queryKey: queryKeys.imports(projectId), queryFn: () => importsApi.list(projectId) });
@@ -26,7 +26,6 @@ export function ImportHistoryTable({ projectId }: { projectId: number }) {
           <TableHead>File</TableHead>
           <TableHead>Uploaded</TableHead>
           <TableHead>Added / updated / removed</TableHead>
-          <TableHead>Progress replaced</TableHead>
           <TableHead className={ui.actions}>File</TableHead>
         </TableRow>
       </TableHeader>
@@ -41,7 +40,6 @@ export function ImportHistoryTable({ projectId }: { projectId: number }) {
             <TableCell>
               {formatCount(item.tasksAdded)} / {formatCount(item.tasksUpdated)} / {formatCount(item.tasksRemoved)}
             </TableCell>
-            <TableCell>{formatCount(item.progressOverwritten)}</TableCell>
             <TableCell>
               <div className={ui.actions}>
                 <Button
