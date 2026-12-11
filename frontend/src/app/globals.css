@@ -15,5 +15,6 @@
   }
   html {
     @apply font-sans;
+    font-size: 14px; /* dense, like the reference design; every rem token scales with it */
   }
 }

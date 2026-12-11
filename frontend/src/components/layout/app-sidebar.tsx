@@ -25,7 +25,7 @@ function isActive(item: NavItem, pathname: string): boolean {
 export function AppSidebar() {
   const pathname = usePathname();
   return (
-    <Sidebar>
+    <Sidebar variant="inset">
       <SidebarHeader>
         <Brand />
       </SidebarHeader>

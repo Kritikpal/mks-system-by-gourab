@@ -19,6 +19,7 @@ import { ImportHistoryTable } from "@/features/imports/import-history-table";
 import { ImportUploadForm } from "@/features/imports/import-upload-form";
 import { ProjectFormDialog } from "@/features/projects/project-form-dialog";
 import { TaskTable } from "@/features/projects/task-table";
+import { TaskTimeline } from "@/features/projects/task-timeline";
 import { projectsApi, queryKeys } from "@/lib/api/endpoints";
 import type { Account } from "@/lib/api/types";
 import { errorMessage, formatDate } from "@/lib/format";
@@ -91,12 +92,18 @@ export function ProjectDetailView() {
       <Tabs defaultValue="tasks" className={ui.tabsFill}>
         <TabsList>
           <TabsTrigger value="tasks">Tasks</TabsTrigger>
+          <TabsTrigger value="timeline">Timeline</TabsTrigger>
           <TabsTrigger value="people">People</TabsTrigger>
           <TabsTrigger value="imports">Imports</TabsTrigger>
         </TabsList>
         <TabsContent value="tasks" className={ui.tabPanel}>
           <Card className={ui.tableCard}>
             <TaskTable projectId={id} />
+          </Card>
+        </TabsContent>
+        <TabsContent value="timeline" className={ui.tabPanel}>
+          <Card className={ui.tableCard}>
+            <TaskTimeline projectId={id} />
           </Card>
         </TabsContent>
         <TabsContent value="people" className={ui.tabPanel}>
