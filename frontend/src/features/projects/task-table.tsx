@@ -1,18 +1,20 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { ChevronDown, ChevronRight, Flag } from "lucide-react";
+import { ChevronDown, ChevronRight, Flag, Pencil } from "lucide-react";
 import { useMemo, useState } from "react";
 import { EmptyRow, ErrorRow, LoadingRows } from "@/components/common/data-states";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { TaskFormDialog } from "@/features/projects/task-form-dialog";
 import { projectsApi, queryKeys } from "@/lib/api/endpoints";
+import type { Task } from "@/lib/api/types";
 import { formatDate } from "@/lib/format";
 import { buildTaskTree } from "@/lib/task-tree";
 import { ui } from "@/styles/classes";
 
-const COLUMNS = 7;
+const COLUMNS = 8;
 
 /** Blank for tasks with no quantity (folders and tasks without QTY in the schedule). */
 function quantity(value: number, unit: string, total = value): string {
@@ -22,6 +24,7 @@ function quantity(value: number, unit: string, total = value): string {
 export function TaskTable({ projectId }: { projectId: number }) {
   const tasks = useQuery({ queryKey: queryKeys.tasks(projectId), queryFn: () => projectsApi.tasks(projectId) });
   const [collapsed, setCollapsed] = useState<ReadonlySet<number>>(new Set());
+  const [editing, setEditing] = useState<Task | null>(null);
   const tree = useMemo(() => buildTaskTree(tasks.data ?? [], collapsed), [tasks.data, collapsed]);
 
   function toggle(id: number) {
@@ -35,6 +38,7 @@ export function TaskTable({ projectId }: { projectId: number }) {
   }
 
   return (
+    <>
     <Table>
       <TableHeader>
         <TableRow>
@@ -45,6 +49,7 @@ export function TaskTable({ projectId }: { projectId: number }) {
           <TableHead>Qty</TableHead>
           <TableHead>Done</TableHead>
           <TableHead>Progress</TableHead>
+          <TableHead className={ui.actions}>Actions</TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
@@ -88,10 +93,19 @@ export function TaskTable({ projectId }: { projectId: number }) {
                   <span className={ui.mutedSmall}>{Math.round(task.percentComplete)}%</span>
                 </div>
               </TableCell>
+              <TableCell>
+                <div className={ui.actions}>
+                  <Button variant="ghost" size="icon" aria-label={`Edit ${task.name}`} onClick={() => setEditing(task)}>
+                    <Pencil className={ui.icon} />
+                  </Button>
+                </div>
+              </TableCell>
             </TableRow>
           );
         })}
       </TableBody>
     </Table>
+    <TaskFormDialog key={editing?.id} projectId={projectId} task={editing} onClose={() => setEditing(null)} />
+    </>
   );
 }

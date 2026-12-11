@@ -3,11 +3,15 @@ package com.dam;
 import com.dam.Responses.ProjectSummary;
 import com.dam.Responses.Task;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
@@ -43,6 +47,20 @@ public class AdminProjectController {
     /** The full set of vendors and engineers on the project. A missing list means none. */
     record AssignRequest(List<Long> vendorIds, List<Long> engineerIds) {}
 
+    /** Omitted (null) dates keep the task's current value. Summary tasks only take the name. */
+    record TaskRequest(@NotBlank @Size(max = 500) String name, LocalDateTime start, LocalDateTime finish,
+            @NotNull @DecimalMin("0") BigDecimal qty, @NotNull @Size(max = 20) String unit) {}
+
+    private record TaskState(boolean summary, LocalDateTime start, LocalDateTime finish) {}
+
+    private static final String TASK_SELECT = """
+            SELECT id, parent_id AS "parentId", wbs, outline_level AS "outlineLevel", name,
+                   is_summary AS "isSummary", is_milestone AS "isMilestone", start, finish,
+                   duration_days AS "durationDays", qty, unit, done_qty AS "doneQty",
+                   percent_complete AS "percentComplete",
+                   actual_start AS "actualStart", actual_finish AS "actualFinish"
+            FROM task WHERE removed_in_import_id IS NULL AND project_id = :id""";
+
     private static final String SUMMARY = """
             SELECT p.id, p.title, p.start_date AS "startDate", p.finish_date AS "finishDate",
                    count(t.id) AS "taskCount"
@@ -51,10 +69,12 @@ public class AdminProjectController {
 
     private final JdbcClient db;
     private final ProjectExporter exporter;
+    private final ProgressRollup rollup;
 
-    AdminProjectController(JdbcClient db, ProjectExporter exporter) {
+    AdminProjectController(JdbcClient db, ProjectExporter exporter, ProgressRollup rollup) {
         this.db = db;
         this.exporter = exporter;
+        this.rollup = rollup;
     }
 
     /** Creates an empty project; a later .mpp upload with the same title (and no GUID) fills it with tasks. */
@@ -121,14 +141,49 @@ public class AdminProjectController {
     @GetMapping("/{id}/tasks")
     List<Task> tasks(@PathVariable long id) {
         get(id);
-        return db.sql("""
-                        SELECT id, parent_id AS "parentId", wbs, outline_level AS "outlineLevel", name,
-                               is_summary AS "isSummary", is_milestone AS "isMilestone", start, finish,
-                               duration_days AS "durationDays", qty, unit, done_qty AS "doneQty",
-                               percent_complete AS "percentComplete",
-                               actual_start AS "actualStart", actual_finish AS "actualFinish"
-                        FROM task WHERE project_id = :id AND removed_in_import_id IS NULL ORDER BY mpp_id""")
-                .param("id", id).query(Task.class).list();
+        return db.sql(TASK_SELECT + " ORDER BY mpp_id").param("id", id).query(Task.class).list();
+    }
+
+    /**
+     * Edits one task by hand. A later .mpp import of the same project overwrites these changes. Lowering the
+     * quantity below what is done caps the done quantity, and every percent of the project is recalculated.
+     */
+    @PutMapping("/{id}/tasks/{taskId}")
+    @Transactional
+    Task updateTask(@PathVariable long id, @PathVariable long taskId, @Valid @RequestBody TaskRequest request) {
+        TaskState current = db.sql("""
+                        SELECT is_summary, start, finish FROM task
+                        WHERE id = :task AND project_id = :id AND removed_in_import_id IS NULL FOR UPDATE""")
+                .param("task", taskId).param("id", id)
+                .query((row, i) -> new TaskState(row.getBoolean(1), row.getObject(2, LocalDateTime.class),
+                        row.getObject(3, LocalDateTime.class)))
+                .optional().orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Task not found"));
+        String name = request.name().trim();
+        if (current.summary()) {
+            db.sql("UPDATE task SET name = :n WHERE id = :task").param("n", name).param("task", taskId).update();
+            return task(id, taskId);
+        }
+        LocalDateTime start = request.start() != null ? request.start() : current.start();
+        LocalDateTime finish = request.finish() != null ? request.finish() : current.finish();
+        if (start != null && finish != null && finish.isBefore(start)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "The finish is before the start");
+        }
+        // Duration is in calendar days here, as the weight of this task in its phase's percent.
+        BigDecimal days = start != null && finish != null
+                ? BigDecimal.valueOf(ChronoUnit.DAYS.between(start.toLocalDate(), finish.toLocalDate()) + 1) : null;
+        db.sql("""
+                        UPDATE task SET name = :n, start = :s, finish = :f, qty = :q, unit = :u,
+                               done_qty = LEAST(done_qty, :q), duration_days = COALESCE(:d, duration_days)
+                        WHERE id = :task""")
+                .param("n", name).param("s", start).param("f", finish).param("q", request.qty())
+                .param("u", request.unit().trim()).param("d", days).param("task", taskId).update();
+        rollup.recalculate(id);
+        return task(id, taskId);
+    }
+
+    private Task task(long projectId, long taskId) {
+        return db.sql(TASK_SELECT + " AND id = :task").param("id", projectId).param("task", taskId)
+                .query(Task.class).single();
     }
 
     /**
