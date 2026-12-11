@@ -190,6 +190,10 @@ class VendorProgressApiTest {
                 .andExpect(jsonPath("$.attachments[0].fileName").value("site.jpg"));
         mvc.perform(get("/api/vendor/tasks/" + leaf + "/progress").header("Authorization", token))
                 .andExpect(jsonPath("$.length()").value(1));
+        // One pending request per task: a second report is refused until an engineer decides the first.
+        report(token, leaf, "{\"doneQty\":50}").andExpect(status().isConflict());
+        mvc.perform(get("/api/vendor/tasks/" + leaf + "/progress").header("Authorization", token))
+                .andExpect(jsonPath("$.length()").value(1));
         assertEquals(0, db.queryForObject("SELECT percent_complete FROM task WHERE id = ?", Integer.class, leaf));
         assertEquals("MPP", db.queryForObject("SELECT progress_source FROM task WHERE id = ?", String.class, leaf));
 

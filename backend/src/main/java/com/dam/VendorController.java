@@ -120,6 +120,13 @@ public class VendorController {
         if (start != null && finish != null && finish.isBefore(start)) {
             throw badRequest("actualFinish is before actualStart");
         }
+        // Lock the task row so two simultaneous reports cannot both pass the pending check.
+        db.queryForObject("SELECT id FROM task WHERE id = ? FOR UPDATE", Long.class, taskId);
+        if (db.queryForObject("SELECT EXISTS (SELECT 1 FROM progress_update WHERE task_id = ? AND status = 'PENDING')",
+                Boolean.class, taskId)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "A progress update for this task is still waiting for approval");
+        }
         List<MultipartFile> attachments = ProgressStore.checkFiles(files);
         // A device clock running ahead must not block later updates.
         OffsetDateTime now = OffsetDateTime.now();
