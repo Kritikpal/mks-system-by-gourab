@@ -5,6 +5,7 @@ import jakarta.mail.internet.MimeMessage;
 import java.math.BigDecimal;
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
+import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -18,6 +19,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mail.MailException;
 import org.springframework.mail.javamail.JavaMailSender;
@@ -25,6 +27,7 @@ import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.web.server.ResponseStatusException;
 import org.thymeleaf.TemplateEngine;
 import org.thymeleaf.context.Context;
 
@@ -134,6 +137,103 @@ public class EmailNotifier {
                         r.getString(6), r.getBigDecimal(7), r.getString(8), r.getBigDecimal(9),
                         r.getBigDecimal(10), r.getString(11), r.getObject(12, OffsetDateTime.class)),
                 progressUpdateId).stream().findFirst().orElse(null);
+    }
+
+    /**
+     * Admin nudge: emails every active engineer of the report's project right now (not queued, so the admin sees
+     * the outcome) and returns how many were reached. Throws 404, 503 (email off), 409 (no engineer to tell) or
+     * 502 (every send failed).
+     */
+    public int remind(long progressUpdateId, String adminName, String note) {
+        JavaMailSender mailSender = enabled ? mail.getIfAvailable() : null;
+        if (mailSender == null) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Email is not set up on the server");
+        }
+        Report report = report(progressUpdateId);
+        if (report == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Progress update not found");
+        }
+        List<String> engineers = engineerEmails(report.projectId());
+        if (engineers.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "No engineer with an email is mapped to this project");
+        }
+        int sent = 0;
+        for (String to : engineers) {
+            try {
+                MimeMessage message = mailSender.createMimeMessage();
+                MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
+                helper.setFrom(from);
+                helper.setTo(to);
+                helper.setSubject(oneLine("Reminder: progress waiting for your review: " + report.project() + " - "
+                        + report.wbs() + " " + report.task()));
+                helper.setText(reminderText(report, adminName, note), reminderHtml(report, adminName, note));
+                mailSender.send(message);
+                sent++;
+            } catch (MailException | MessagingException e) {
+                log.warn("Could not email {} a reminder about progress update {}", to, progressUpdateId, e);
+            }
+        }
+        if (sent == 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "The email could not be sent");
+        }
+        return sent;
+    }
+
+    String reminderHtml(Report r, String admin, String note) {
+        boolean hasQty = hasQuantity(r);
+        Map<String, Object> values = new HashMap<>();
+        values.put("subject", "Reminder: progress waiting for your review");
+        values.put("appName", appName);
+        values.put("admin", admin);
+        values.put("note", note == null || note.isBlank() ? null : note.strip());
+        values.put("project", r.project());
+        values.put("vendor", r.vendor());
+        values.put("wbs", r.wbs());
+        values.put("task", r.task());
+        values.put("hasQty", hasQty);
+        values.put("done", number(r.doneQty()));
+        values.put("total", number(r.qty()));
+        values.put("unit", r.unit());
+        values.put("percent", number(r.percent()));
+        values.put("percentInt", hasQty ? Math.min(100, Math.max(0, r.percent().intValue())) : 0);
+        values.put("waiting", waiting(r.recordedAt(), OffsetDateTime.now()));
+        values.put("updateId", r.id());
+        Context context = new Context(Locale.ENGLISH);
+        context.setVariables(values);
+        return templates.process("email/progress-reminder", context);
+    }
+
+    static String reminderText(Report r, String admin, String note) {
+        StringBuilder body = new StringBuilder().append(admin).append(" is asking you to review a progress update by ")
+                .append(r.vendor()).append(" on the project ").append(r.project()).append(".\n\n")
+                .append("Task: ").append(r.wbs()).append(' ').append(r.task()).append('\n');
+        if (hasQuantity(r)) {
+            body.append("Done: ").append(number(r.doneQty())).append(" of ").append(number(r.qty())).append(' ')
+                    .append(r.unit()).append(" (").append(number(r.percent())).append("%)\n");
+        }
+        body.append("Waiting for: ").append(waiting(r.recordedAt(), OffsetDateTime.now())).append('\n');
+        if (note != null && !note.isBlank()) {
+            body.append("Note from ").append(admin).append(": ").append(note.strip()).append('\n');
+        }
+        body.append("\nPlease open the app to approve or reject progress update ").append(r.id()).append('.');
+        return body.toString();
+    }
+
+    /** "less than an hour", "5 hours", "3 days": how long a report has been waiting. */
+    static String waiting(OffsetDateTime since, OffsetDateTime now) {
+        if (since == null) {
+            return "a while";
+        }
+        long hours = Duration.between(since, now).toHours();
+        if (hours < 1) {
+            return "less than an hour";
+        }
+        if (hours < 24) {
+            return hours + (hours == 1 ? " hour" : " hours");
+        }
+        long days = hours / 24;
+        return days + (days == 1 ? " day" : " days");
     }
 
     MimeMessage message(JavaMailSender mailSender, String to, Report report) throws MessagingException {

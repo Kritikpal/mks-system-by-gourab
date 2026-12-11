@@ -1,20 +1,27 @@
 "use client";
 
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Paperclip } from "lucide-react";
+import { BellRing, Paperclip } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { EmptyRow, ErrorRow, LoadingRows } from "@/components/common/data-states";
 import { PageHeader } from "@/components/layout/page-header";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { NotifyEngineerDialog } from "@/features/progress/notify-engineer-dialog";
 import { progressApi, queryKeys } from "@/lib/api/endpoints";
-import type { ProgressStatus } from "@/lib/api/types";
+import type { ProgressEntry, ProgressStatus } from "@/lib/api/types";
 import { errorMessage, formatDateTime } from "@/lib/format";
 import { ui } from "@/styles/classes";
 
-const COLUMNS = 6;
+const COLUMNS = 7;
+const STATUS_STYLE: Record<ProgressStatus, string> = {
+  PENDING: ui.statusWarning,
+  APPROVED: ui.statusSuccess,
+  REJECTED: "bg-destructive/10 text-destructive",
+};
 const FILTERS: { label: string; value: ProgressStatus | undefined }[] = [
   { label: "All", value: undefined },
   { label: "Pending", value: "PENDING" },
@@ -22,10 +29,11 @@ const FILTERS: { label: string; value: ProgressStatus | undefined }[] = [
   { label: "Rejected", value: "REJECTED" },
 ];
 
-/** Read-only: admins see every vendor progress request and the engineer's decision, but do not decide. */
+/** Admins see every vendor progress request and the engineer's decision; they do not decide, but can nudge engineers. */
 export function ProgressView() {
   const [status, setStatus] = useState<ProgressStatus | undefined>(undefined);
   const entries = useQuery({ queryKey: queryKeys.progress(status), queryFn: () => progressApi.list(status) });
+  const [notifying, setNotifying] = useState<ProgressEntry | null>(null);
   const download = useMutation({
     mutationFn: ({ entryId, file }: { entryId: number; file: { id: number; fileName: string } }) =>
       progressApi.download(entryId, file),
@@ -57,6 +65,7 @@ export function ProgressView() {
               <TableHead>Reported</TableHead>
               <TableHead>Status</TableHead>
               <TableHead>Files</TableHead>
+              <TableHead className={ui.actions}>Actions</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -77,13 +86,16 @@ export function ProgressView() {
                   <div className={ui.tableCellMuted}>{formatDateTime(entry.receivedAt)}</div>
                 </TableCell>
                 <TableCell>
-                  <div>{entry.status}</div>
+                  <Badge className={STATUS_STYLE[entry.status]}>{entry.status.toLowerCase()}</Badge>
                   {entry.reviewedBy ? (
                     <div className={ui.tableCellMuted}>
                       {entry.reviewedBy}, {formatDateTime(entry.reviewedAt)}
                     </div>
                   ) : null}
                   {entry.reviewRemark ? <div className={ui.tableCellMuted}>{entry.reviewRemark}</div> : null}
+                  {entry.lastRemindedAt ? (
+                    <div className={ui.tableCellMuted}>Engineers reminded {formatDateTime(entry.lastRemindedAt)}</div>
+                  ) : null}
                 </TableCell>
                 <TableCell>
                   {entry.attachments.map((file) => (
@@ -99,11 +111,22 @@ export function ProgressView() {
                     </Button>
                   ))}
                 </TableCell>
+                <TableCell>
+                  <div className={ui.actions}>
+                    {entry.status === "PENDING" ? (
+                      <Button variant="outline" size="sm" onClick={() => setNotifying(entry)}>
+                        <BellRing className={ui.icon} />
+                        Notify engineer
+                      </Button>
+                    ) : null}
+                  </div>
+                </TableCell>
               </TableRow>
             ))}
           </TableBody>
         </Table>
       </Card>
+      <NotifyEngineerDialog key={notifying?.id} entry={notifying} onClose={() => setNotifying(null)} />
     </div>
   );
 }

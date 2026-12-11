@@ -12,8 +12,10 @@ import type {
   ProgressStatus,
   Project,
   ProjectInput,
+  ReminderResult,
   ScheduleImport,
   Task,
+  TaskInput,
 } from "@/lib/api/types";
 
 export const queryKeys = {
@@ -41,6 +43,8 @@ export const projectsApi = {
   remove: (id: number, force: boolean) =>
     apiSend<void>("DELETE", `/api/admin/projects/${id}${force ? "?force=true" : ""}`),
   tasks: (id: number) => apiGet<Task[]>(`/api/admin/projects/${id}/tasks`),
+  updateTask: (projectId: number, taskId: number, input: TaskInput) =>
+    apiSend<Task>("PUT", `/api/admin/projects/${projectId}/tasks/${taskId}`, input),
   /** Downloads the schedule rebuilt from the database as MS Project XML. */
   exportSchedule: (project: Project) =>
     apiDownload(`/api/admin/projects/${project.id}/export`, `${project.title}.xml`),
@@ -62,6 +66,9 @@ export const importsApi = {
 
 export const progressApi = {
   list: (status?: ProgressStatus) => apiGet<ProgressEntry[]>(`/api/admin/progress${status ? `?status=${status}` : ""}`),
+  /** Emails the project's engineers to review a pending request. */
+  notifyEngineers: (entryId: number, note: string) =>
+    apiSend<ReminderResult>("POST", `/api/admin/progress/${entryId}/notify`, { note: note.trim() || null }),
   download: (entryId: number, file: { id: number; fileName: string }) =>
     apiDownload(`/api/admin/progress/${entryId}/attachments/${file.id}`, file.fileName),
 };

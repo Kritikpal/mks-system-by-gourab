@@ -2,6 +2,7 @@ package com.dam;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
@@ -28,10 +29,12 @@ import org.mockito.ArgumentMatchers;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mail.MailSendException;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 import org.thymeleaf.TemplateEngine;
 
 /** Runs against the configured database; every change is rolled back. No real email is sent. */
@@ -188,5 +191,70 @@ class EmailNotifierTest {
         assertTrue(html.contains("width=\"100%\""), html);
         assertFalse(html.contains("This task has no quantity"), html);
         assertFalse(EmailNotifier.subject(full).contains("\n") || EmailNotifier.subject(full).contains("\r"));
+    }
+
+    @Test
+    void reminderGoesToEveryActiveEngineerAndSaysWhoAskedAndWhy() throws Exception {
+        JavaMailSender sender = mailSender();
+        long update = seededReport("Piling done on the left bay");
+
+        int sent = notifier(sender, true).remind(update, "Admin Asha", "Please look at this today");
+
+        assertEquals(2, sent);
+        ArgumentCaptor<MimeMessage> mails = ArgumentCaptor.forClass(MimeMessage.class);
+        verify(sender, times(2)).send(mails.capture());
+        assertEquals(List.of("e1@example.com", "e2@example.com"),
+                mails.getAllValues().stream().map(EmailNotifierTest::to).toList());
+        MimeMessage first = mails.getAllValues().get(0);
+        assertEquals("Reminder: progress waiting for your review: Daya - 2.1.1 Sheet pile", first.getSubject());
+        Map<String, String> body = parts(first);
+        String html = body.get("text/html");
+        assertTrue(html.contains("Admin Asha"), html);
+        assertTrue(html.contains("Please look at this today"), html);
+        assertTrue(html.contains("Sheet pile") && html.contains("Vendor Vik"), html);
+        assertTrue(html.contains("24.98%"), html);
+        String text = body.get("text/plain");
+        assertTrue(text.contains("Admin Asha"), text);
+        assertTrue(text.contains("Please look at this today"), text);
+        assertTrue(text.contains("Sheet pile"), text);
+    }
+
+    @Test
+    void reminderSaysClearlyWhyNothingWasSent() throws Exception {
+        long update = seededReport(null);
+
+        assertEquals(HttpStatus.SERVICE_UNAVAILABLE,
+                assertThrows(ResponseStatusException.class, () -> notifier(mailSender(), false).remind(update, "A", null))
+                        .getStatusCode());
+        assertEquals(HttpStatus.SERVICE_UNAVAILABLE,
+                assertThrows(ResponseStatusException.class, () -> notifier(null, true).remind(update, "A", null))
+                        .getStatusCode());
+
+        JavaMailSender failing = mailSender();
+        doThrow(new MailSendException("rejected")).when(failing).send(any(MimeMessage.class));
+        assertEquals(HttpStatus.BAD_GATEWAY,
+                assertThrows(ResponseStatusException.class, () -> notifier(failing, true).remind(update, "A", null))
+                        .getStatusCode());
+
+        db.update("DELETE FROM user_project WHERE user_id IN (SELECT id FROM app_user WHERE role = 'ENGINEER')");
+        assertEquals(HttpStatus.CONFLICT,
+                assertThrows(ResponseStatusException.class, () -> notifier(mailSender(), true).remind(update, "A", null))
+                        .getStatusCode());
+    }
+
+    @Test
+    void reminderEscapesTheAdminNoteAndWaitingTimeReadsNaturally() {
+        EmailNotifier.Report r = report(BigDecimal.TEN, BigDecimal.ONE, BigDecimal.TEN, null);
+
+        String html = notifier(null, true).reminderHtml(r, "A<b>", "<script>x</script>");
+
+        assertFalse(html.contains("<script>") || html.contains("<b>"), html);
+        assertTrue(html.contains("&lt;script&gt;x&lt;/script&gt;"), html);
+        OffsetDateTime now = OffsetDateTime.now();
+        assertEquals("less than an hour", EmailNotifier.waiting(now.minusMinutes(20), now));
+        assertEquals("1 hour", EmailNotifier.waiting(now.minusMinutes(70), now));
+        assertEquals("5 hours", EmailNotifier.waiting(now.minusHours(5), now));
+        assertEquals("3 days", EmailNotifier.waiting(now.minusDays(3), now));
+        assertEquals("1 day", EmailNotifier.waiting(now.minusHours(30), now));
     }
 }

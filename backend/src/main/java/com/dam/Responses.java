@@ -27,12 +27,12 @@ final class Responses {
     record ProgressEntry(long id, long taskId, String wbs, String taskName, String projectTitle, String updatedBy, String status,
             BigDecimal doneQty, BigDecimal percentComplete, LocalDateTime actualStart, LocalDateTime actualFinish,
             String remark, OffsetDateTime recordedAt, OffsetDateTime receivedAt, String reviewedBy, OffsetDateTime reviewedAt,
-            String reviewRemark, boolean applied, java.util.List<Attachment> attachments) {
+            String reviewRemark, boolean applied, OffsetDateTime lastRemindedAt, java.util.List<Attachment> attachments) {
 
         ProgressEntry withAttachments(java.util.List<Attachment> files) {
             return new ProgressEntry(id, taskId, wbs, taskName, projectTitle, updatedBy, status, doneQty, percentComplete,
                     actualStart, actualFinish, remark, recordedAt, receivedAt, reviewedBy, reviewedAt, reviewRemark, applied,
-                    files);
+                    lastRemindedAt, files);
         }
     }
 }

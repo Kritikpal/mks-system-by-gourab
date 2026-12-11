@@ -46,6 +46,14 @@ export interface Task {
   actualFinish: string | null;
 }
 
+export interface TaskInput {
+  name: string;
+  start: string | null;
+  finish: string | null;
+  qty: number;
+  unit: string;
+}
+
 export interface Account {
   id: number;
   name: string;
@@ -99,7 +107,13 @@ export interface ProgressEntry {
   reviewedAt: string | null;
   reviewRemark: string | null;
   applied: boolean;
+  lastRemindedAt: string | null;
   attachments: { id: number; fileName: string; contentType: string | null; size: number }[];
+}
+
+export interface ReminderResult {
+  sent: number;
+  remindedAt: string;
 }
 
 export interface ScheduleImport {
