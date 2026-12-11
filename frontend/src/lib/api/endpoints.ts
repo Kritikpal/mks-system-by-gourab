@@ -46,8 +46,9 @@ export const projectsApi = {
   updateTask: (projectId: number, taskId: number, input: TaskInput) =>
     apiSend<Task>("PUT", `/api/admin/projects/${projectId}/tasks/${taskId}`, input),
   /** Downloads the schedule rebuilt from the database as MS Project XML. */
-  exportSchedule: (project: Project) =>
-    apiDownload(`/api/admin/projects/${project.id}/export`, `${project.title}.xml`),
+  /** "xml" is the MS Project file, "xlsx" an Excel workbook. */
+  exportSchedule: ({ project, format }: { project: Project; format: "xml" | "xlsx" }) =>
+    apiDownload(`/api/admin/projects/${project.id}/export?format=${format}`, `${project.title}.${format}`),
   assignments: (id: number) => apiGet<Assignments>(`/api/admin/projects/${id}/assignments`),
   assign: (id: number, input: AssignmentsInput) =>
     apiSend<Assignments>("PUT", `/api/admin/projects/${id}/assignments`, input),

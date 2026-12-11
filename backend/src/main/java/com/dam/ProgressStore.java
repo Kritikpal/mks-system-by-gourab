@@ -28,7 +28,9 @@ class ProgressStore {
 
     private static final String SELECT = """
             SELECT p.id, p.task_id AS "taskId", t.wbs, t.name AS "taskName", pr.title AS "projectTitle", u.name AS "updatedBy", p.status,
-                   p.done_qty AS "doneQty", p.percent_complete AS "percentComplete", p.actual_start AS "actualStart",
+                   p.done_qty AS "doneQty",
+                   CASE WHEN p.status = 'PENDING' THEN t.done_qty END AS "oldDoneQty", t.qty AS "taskQty",
+                   p.percent_complete AS "percentComplete", p.actual_start AS "actualStart",
                    p.actual_finish AS "actualFinish", p.remark, p.recorded_at AS "recordedAt",
                    p.received_at AS "receivedAt", r.name AS "reviewedBy", p.reviewed_at AS "reviewedAt",
                    p.review_remark AS "reviewRemark", p.applied, p.last_reminded_at AS "lastRemindedAt", NULL AS attachments

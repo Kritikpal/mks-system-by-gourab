@@ -81,7 +81,7 @@ export function ProgressView() {
                 </TableCell>
                 <TableCell>{entry.updatedBy}</TableCell>
                 <TableCell>
-                  <div>{entry.percentComplete}% ({entry.doneQty})</div>
+                  <div>{entry.oldDoneQty != null ? `${entry.oldDoneQty} + ` : "+"}{entry.doneQty} of {entry.taskQty} ({entry.percentComplete}%)</div>
                   {entry.remark ? <div className={ui.tableCellMuted}>{entry.remark}</div> : null}
                   <div className={ui.tableCellMuted}>{formatDateTime(entry.receivedAt)}</div>
                 </TableCell>

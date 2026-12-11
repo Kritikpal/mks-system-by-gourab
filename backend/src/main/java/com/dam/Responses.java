@@ -23,14 +23,17 @@ final class Responses {
 
     record Attachment(long id, String fileName, String contentType, long size) {}
 
-    /** status is PENDING, APPROVED or REJECTED; applied is true once the values were written to the task. */
+    /**
+     * doneQty is the quantity this update adds; oldDoneQty is the task's done quantity before it (only while PENDING, else null);
+     * taskQty is the task's total quantity.
+     * status is PENDING, APPROVED or REJECTED; applied is true once the values were written to the task. */
     record ProgressEntry(long id, long taskId, String wbs, String taskName, String projectTitle, String updatedBy, String status,
-            BigDecimal doneQty, BigDecimal percentComplete, LocalDateTime actualStart, LocalDateTime actualFinish,
-            String remark, OffsetDateTime recordedAt, OffsetDateTime receivedAt, String reviewedBy, OffsetDateTime reviewedAt,
+            BigDecimal doneQty, BigDecimal oldDoneQty, BigDecimal taskQty, BigDecimal percentComplete, LocalDateTime actualStart,
+            LocalDateTime actualFinish, String remark, OffsetDateTime recordedAt, OffsetDateTime receivedAt, String reviewedBy, OffsetDateTime reviewedAt,
             String reviewRemark, boolean applied, OffsetDateTime lastRemindedAt, java.util.List<Attachment> attachments) {
 
         ProgressEntry withAttachments(java.util.List<Attachment> files) {
-            return new ProgressEntry(id, taskId, wbs, taskName, projectTitle, updatedBy, status, doneQty, percentComplete,
+            return new ProgressEntry(id, taskId, wbs, taskName, projectTitle, updatedBy, status, doneQty, oldDoneQty, taskQty, percentComplete,
                     actualStart, actualFinish, remark, recordedAt, receivedAt, reviewedBy, reviewedAt, reviewRemark, applied,
                     lastRemindedAt, files);
         }

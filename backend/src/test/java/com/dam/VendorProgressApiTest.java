@@ -1,6 +1,7 @@
 package com.dam;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
@@ -119,24 +120,28 @@ class VendorProgressApiTest {
                 .andExpect(jsonPath("$.reviewedBy").value("ENGINEER"));
         assertEquals(40, db.queryForObject("SELECT percent_complete FROM task WHERE id = ?", Integer.class, leaf));
         assertEquals("MOBILE", db.queryForObject("SELECT progress_source FROM task WHERE id = ?", String.class, leaf));
+        verify(notifier).progressApproved(first); // the vendor is told
         decide(engineerToken, first, "approve", "{}").andExpect(status().isConflict());
+        verify(notifier, times(1)).progressApproved(first); // a refused second approval sends nothing
 
-        // Entered earlier on an offline device: approved into history, but the task keeps the newer value.
-        int old = JsonPath.read(report(vendorToken, leaf,
-                "{\"doneQty\":20,\"recordedAt\":\"2020-01-01T00:00:00Z\"}")
+        // Progress is additive: a second update of 20 takes the task from 40 to 60.
+        int second = JsonPath.read(report(vendorToken, leaf, "{\"doneQty\":20}")
                 .andReturn().getResponse().getContentAsString(), "$.id");
-        decide(engineerToken, old, "approve", "")
-                .andExpect(jsonPath("$.applied").value(false));
-        assertEquals(40, db.queryForObject("SELECT percent_complete FROM task WHERE id = ?", Integer.class, leaf));
-
+        mvc.perform(get("/api/engineer/progress?status=PENDING").header("Authorization", engineerToken))
+                .andExpect(jsonPath("$[0].oldDoneQty").value(40.0)).andExpect(jsonPath("$[0].doneQty").value(20.0))
+                .andExpect(jsonPath("$[0].taskQty").value(100.0));
+        decide(engineerToken, second, "approve", "").andExpect(jsonPath("$.applied").value(true));
+        assertEquals(60, db.queryForObject("SELECT percent_complete FROM task WHERE id = ?", Integer.class, leaf));
+        assertEquals(60, db.queryForObject("SELECT done_qty FROM task WHERE id = ?", Integer.class, leaf));
         // A rejection needs a reason and leaves the task alone.
-        int bad = JsonPath.read(report(vendorToken, leaf, "{\"doneQty\":90}")
+        report(vendorToken, leaf, "{\"doneQty\":41}").andExpect(status().isBadRequest()); // only 40 remain
+        int bad = JsonPath.read(report(vendorToken, leaf, "{\"doneQty\":30}")
                 .andReturn().getResponse().getContentAsString(), "$.id");
         decide(engineerToken, bad, "reject", "{}").andExpect(status().isBadRequest());
         decide(engineerToken, bad, "reject", "{\"remark\":\"photo does not match\"}")
                 .andExpect(jsonPath("$.status").value("REJECTED"))
                 .andExpect(jsonPath("$.reviewRemark").value("photo does not match"));
-        assertEquals(40, db.queryForObject("SELECT percent_complete FROM task WHERE id = ?", Integer.class, leaf));
+        assertEquals(60, db.queryForObject("SELECT percent_complete FROM task WHERE id = ?", Integer.class, leaf));
         mvc.perform(get("/api/vendor/tasks/" + leaf + "/progress").header("Authorization", vendorToken))
                 .andExpect(jsonPath("$.length()").value(3))
                 .andExpect(jsonPath("$[?(@.status=='REJECTED')].reviewRemark").value("photo does not match"));

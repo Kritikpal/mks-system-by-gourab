@@ -5,6 +5,8 @@ export interface TaskTree {
   visible: Task[];
   /** Ids of tasks that have at least one subtask. */
   parents: Set<number>;
+  /** Ids of tasks with a pending progress request somewhere below them. */
+  pendingBelow: Set<number>;
 }
 
 export function buildTaskTree(tasks: Task[], collapsed: ReadonlySet<number>): TaskTree {
@@ -27,5 +29,14 @@ export function buildTaskTree(tasks: Task[], collapsed: ReadonlySet<number>): Ta
     return false;
   }
 
-  return { visible: tasks.filter((task) => !isHidden(task)), parents };
+  const pendingBelow = new Set<number>();
+  for (const task of tasks.filter((t) => t.pendingRequest)) {
+    let parent = task.parentId === null ? undefined : byId.get(task.parentId);
+    while (parent && !pendingBelow.has(parent.id)) {
+      pendingBelow.add(parent.id);
+      parent = parent.parentId === null ? undefined : byId.get(parent.parentId);
+    }
+  }
+
+  return { visible: tasks.filter((task) => !isHidden(task)), parents, pendingBelow };
 }

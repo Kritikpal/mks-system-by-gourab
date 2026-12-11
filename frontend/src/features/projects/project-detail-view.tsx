@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import { PageHeader } from "@/components/layout/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -70,14 +71,20 @@ export function ProjectDetailView() {
               <ArrowLeft className={ui.icon} />
               Projects
             </Button>
-            <Button variant="outline" disabled={exporting.isPending} onClick={() => exporting.mutate(data)}>
-              <Download className={ui.icon} />
-              Export
-            </Button>
-            <Button variant="outline" onClick={() => setAssigning(true)}>
-              <Users className={ui.icon} />
-              Assign people
-            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger render={<Button variant="outline" disabled={exporting.isPending} />}>
+                <Download className={ui.icon} />
+                Export
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem onClick={() => exporting.mutate({ project: data, format: "xml" })}>
+                  MS Project (.xml)
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => exporting.mutate({ project: data, format: "xlsx" })}>
+                  Excel (.xlsx)
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
             <Button variant="outline" onClick={() => setEditing(true)}>
               <Pencil className={ui.icon} />
               Edit
@@ -107,9 +114,17 @@ export function ProjectDetailView() {
           </Card>
         </TabsContent>
         <TabsContent value="people" className={ui.tabPanel}>
-          <div className={ui.twoColumns}>
+          <div className={ui.stack}>
+            <div>
+              <Button variant="outline" onClick={() => setAssigning(true)}>
+                <Users className={ui.icon} />
+                Assign people
+              </Button>
+            </div>
+            <div className={ui.twoColumns}>
             <PeopleCard title="Vendors" people={assignments.data?.vendors} loading={assignments.isPending} />
             <PeopleCard title="Engineers" people={assignments.data?.engineers} loading={assignments.isPending} />
+            </div>
           </div>
         </TabsContent>
         <TabsContent value="imports" className={ui.tabPanel}>

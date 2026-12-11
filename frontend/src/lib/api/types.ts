@@ -44,6 +44,8 @@ export interface Task {
   percentComplete: number;
   actualStart: string | null;
   actualFinish: string | null;
+  /** The vendor's request still waiting for an engineer, if any. Only sent to admins. */
+  pendingRequest?: ProgressEntry | null;
 }
 
 export interface TaskInput {
@@ -98,6 +100,8 @@ export interface ProgressEntry {
   updatedBy: string;
   status: ProgressStatus;
   doneQty: number;
+  oldDoneQty: number | null; // only while pending
+  taskQty: number;
   percentComplete: number;
   actualStart: string | null;
   actualFinish: string | null;

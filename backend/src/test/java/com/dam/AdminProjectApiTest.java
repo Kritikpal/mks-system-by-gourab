@@ -64,6 +64,13 @@ class AdminProjectApiTest {
         as(admin, json(put("/api/admin/projects/999999"), "{\"title\":\"x\"}")).andExpect(status().isNotFound());
         as(admin, json(put("/api/admin/projects/" + project), "{\"title\":\" \"}")).andExpect(status().isBadRequest());
 
+        // Both export formats download; anything else is refused.
+        byte[] xlsx = as(admin, get("/api/admin/projects/" + project + "/export?format=xlsx"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
+        assertEquals('P', xlsx[0]); // an .xlsx is a zip: "PK"
+        as(admin, get("/api/admin/projects/" + project + "/export")).andExpect(status().isOk());
+        as(admin, get("/api/admin/projects/" + project + "/export?format=pdf")).andExpect(status().isBadRequest());
+
         long vendor = user("VENDOR");
         long vendor2 = user("VENDOR");
         long engineer = user("ENGINEER");

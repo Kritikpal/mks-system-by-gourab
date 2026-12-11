@@ -1,15 +1,17 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { ChevronDown, ChevronRight, Flag, Pencil } from "lucide-react";
+import { BellRing, ChevronDown, ChevronRight, Flag, Pencil } from "lucide-react";
 import { useMemo, useState } from "react";
 import { EmptyRow, ErrorRow, LoadingRows } from "@/components/common/data-states";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { NotifyEngineerDialog } from "@/features/progress/notify-engineer-dialog";
+import { PendingRequestDialog } from "@/features/projects/pending-request-dialog";
 import { TaskFormDialog } from "@/features/projects/task-form-dialog";
 import { projectsApi, queryKeys } from "@/lib/api/endpoints";
-import type { Task } from "@/lib/api/types";
+import type { ProgressEntry, Task } from "@/lib/api/types";
 import { formatDate } from "@/lib/format";
 import { buildTaskTree } from "@/lib/task-tree";
 import { ui } from "@/styles/classes";
@@ -25,6 +27,8 @@ export function TaskTable({ projectId }: { projectId: number }) {
   const tasks = useQuery({ queryKey: queryKeys.tasks(projectId), queryFn: () => projectsApi.tasks(projectId) });
   const [collapsed, setCollapsed] = useState<ReadonlySet<number>>(new Set());
   const [editing, setEditing] = useState<Task | null>(null);
+  const [viewing, setViewing] = useState<ProgressEntry | null>(null);
+  const [notifying, setNotifying] = useState<ProgressEntry | null>(null);
   const tree = useMemo(() => buildTaskTree(tasks.data ?? [], collapsed), [tasks.data, collapsed]);
 
   function toggle(id: number) {
@@ -81,6 +85,28 @@ export function TaskTable({ projectId }: { projectId: number }) {
                   )}
                   {task.isMilestone ? <Flag className={ui.icon} /> : null}
                   <span className={task.isSummary ? ui.strong : undefined}>{task.name}</span>
+                  {tree.pendingBelow.has(task.id) ? (
+                    <span
+                      className="size-2 rounded-full bg-destructive"
+                      role="img"
+                      aria-label="Has tasks with a pending progress request"
+                      title="A task under this one has a progress request waiting for an engineer"
+                    />
+                  ) : null}
+                  {task.pendingRequest ? (
+                    <Button
+                      variant="ghost"
+                      size="icon-xs"
+                      aria-label={`Pending progress request on ${task.name}`}
+                      title="Progress request waiting for an engineer"
+                      onClick={() => setViewing(task.pendingRequest ?? null)}
+                    >
+                      <span className="relative">
+                        <BellRing className={ui.icon} />
+                        <span className="absolute -right-0.5 -top-0.5 size-2 rounded-full bg-destructive" />
+                      </span>
+                    </Button>
+                  ) : null}
                 </div>
               </TableCell>
               <TableCell className={ui.tableCellMuted}>{formatDate(task.start)}</TableCell>
@@ -106,6 +132,15 @@ export function TaskTable({ projectId }: { projectId: number }) {
       </TableBody>
     </Table>
     <TaskFormDialog key={editing?.id} projectId={projectId} task={editing} onClose={() => setEditing(null)} />
+    <PendingRequestDialog
+      entry={viewing}
+      onClose={() => setViewing(null)}
+      onNotify={(entry) => {
+        setViewing(null);
+        setNotifying(entry);
+      }}
+    />
+    <NotifyEngineerDialog key={notifying?.id} entry={notifying} onClose={() => setNotifying(null)} />
     </>
   );
 }

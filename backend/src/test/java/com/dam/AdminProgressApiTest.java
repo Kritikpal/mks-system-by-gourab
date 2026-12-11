@@ -86,6 +86,20 @@ class AdminProgressApiTest {
     }
 
     @Test
+    void taskListCarriesTheTasksPendingRequestOnly() throws Exception {
+        String admin = token(adminEmail, adminPassword);
+        long pending = progress("PENDING");
+        long project = db.queryForObject("SELECT t.project_id FROM progress_update p JOIN task t ON t.id = p.task_id WHERE p.id = ?",
+                Long.class, pending);
+        mvc.perform(get("/api/admin/projects/" + project + "/tasks").header("Authorization", admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].name").value("t"))
+                .andExpect(jsonPath("$[0].pendingRequest.id").value(pending));
+        db.update("UPDATE progress_update SET status = 'APPROVED' WHERE id = ?", pending);
+        mvc.perform(get("/api/admin/projects/" + project + "/tasks").header("Authorization", admin))
+                .andExpect(jsonPath("$[0].pendingRequest").doesNotExist());
+    }
+
+    @Test
     void onlyPendingRequestsCanBeRemindedAndOnlyByAnAdmin() throws Exception {
         String admin = token(adminEmail, adminPassword);
         long approved = progress("APPROVED");

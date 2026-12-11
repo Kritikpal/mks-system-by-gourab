@@ -1,5 +1,6 @@
 package com.dam;
 
+import com.dam.Responses.ProgressEntry;
 import com.dam.Responses.ProjectSummary;
 import com.dam.Responses.Task;
 import jakarta.validation.Valid;
@@ -12,7 +13,9 @@ import java.nio.charset.StandardCharsets;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -71,10 +74,13 @@ public class AdminProjectController {
     private final ProjectExporter exporter;
     private final ProgressRollup rollup;
 
-    AdminProjectController(JdbcClient db, ProjectExporter exporter, ProgressRollup rollup) {
+    private final ProgressStore progress;
+
+    AdminProjectController(JdbcClient db, ProjectExporter exporter, ProgressRollup rollup, ProgressStore progress) {
         this.db = db;
         this.exporter = exporter;
         this.rollup = rollup;
+        this.progress = progress;
     }
 
     /** Creates an empty project; a later .mpp upload with the same title (and no GUID) fills it with tasks. */
@@ -138,10 +144,17 @@ public class AdminProjectController {
         }
     }
 
+    /** A task plus the vendor's request still waiting for an engineer (at most one per task), or null. */
+    record AdminTask(@com.fasterxml.jackson.annotation.JsonUnwrapped Task task, ProgressEntry pendingRequest) {}
+
     @GetMapping("/{id}/tasks")
-    List<Task> tasks(@PathVariable long id) {
+    List<AdminTask> tasks(@PathVariable long id) {
         get(id);
-        return db.sql(TASK_SELECT + " ORDER BY mpp_id").param("id", id).query(Task.class).list();
+        Map<Long, ProgressEntry> pending = new HashMap<>();
+        progress.find("WHERE t.project_id = ? AND p.status = 'PENDING' ORDER BY p.received_at, p.id", id)
+                .forEach(entry -> pending.put(entry.taskId(), entry));
+        return db.sql(TASK_SELECT + " ORDER BY mpp_id").param("id", id).query(Task.class).list().stream()
+                .map(task -> new AdminTask(task, pending.get(task.id()))).toList();
     }
 
     /**
@@ -191,17 +204,25 @@ public class AdminProjectController {
      * The format is MS Project XML (.xml), because the binary .mpp format cannot be written.
      */
     @GetMapping("/{id}/export")
-    ResponseEntity<byte[]> export(@PathVariable long id) throws IOException {
-        byte[] bytes = exporter.export(id);
+    ResponseEntity<byte[]> export(@PathVariable long id, @RequestParam(defaultValue = "xml") String format)
+            throws IOException {
+        boolean excel = format.equals("xlsx");
+        if (!excel && !format.equals("xml")) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "format must be xml or xlsx");
+        }
+        byte[] bytes = excel ? exporter.exportExcel(id) : exporter.export(id);
         if (bytes == null) {
             throw notFound();
         }
         String title = db.sql("SELECT title FROM project WHERE id = :id").param("id", id)
                 .query(String.class).single();
         return ResponseEntity.ok()
-                .contentType(MediaType.APPLICATION_XML)
+                .contentType(excel
+                        ? MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+                        : MediaType.APPLICATION_XML)
                 .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
-                        .filename(title.replaceAll("[\\\\/:*?\"<>|]", "_") + ".xml", StandardCharsets.UTF_8)
+                        .filename(title.replaceAll("[\\\\/:*?\"<>|]", "_") + (excel ? ".xlsx" : ".xml"),
+                                StandardCharsets.UTF_8)
                         .build().toString())
                 .body(bytes);
     }

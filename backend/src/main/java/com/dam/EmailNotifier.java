@@ -77,7 +77,18 @@ public class EmailNotifier {
         if (!enabled) {
             return;
         }
-        Runnable job = () -> sendProgressReported(progressUpdateId);
+        afterCommit(() -> sendProgressReported(progressUpdateId));
+    }
+
+    /** Tells the vendor who reported the update that an engineer approved it. */
+    public void progressApproved(long progressUpdateId) {
+        if (!enabled) {
+            return;
+        }
+        afterCommit(() -> sendProgressApproved(progressUpdateId));
+    }
+
+    private void afterCommit(Runnable job) {
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override
@@ -88,6 +99,53 @@ public class EmailNotifier {
         } else {
             sender.execute(job);
         }
+    }
+
+    void sendProgressApproved(long progressUpdateId) {
+        try {
+            JavaMailSender mailSender = mail.getIfAvailable();
+            if (mailSender == null) {
+                log.warn("Email is enabled but no mail server is set (spring.mail.host); nothing sent");
+                return;
+            }
+            Report report = report(progressUpdateId);
+            List<String> vendor = db.queryForList("""
+                    SELECT u.email FROM progress_update p JOIN app_user u ON u.id = p.user_id
+                    WHERE p.id = ? AND u.email IS NOT NULL""", String.class, progressUpdateId);
+            if (report == null || vendor.isEmpty()) {
+                log.info("No vendor email for progress update {}; approval not announced", progressUpdateId);
+                return;
+            }
+            // queryForList keeps a NULL remark as a null element, which findFirst() would reject.
+            String remark = db.queryForList("SELECT review_remark FROM progress_update WHERE id = ?", String.class,
+                    progressUpdateId).get(0);
+            MimeMessage message = mailSender.createMimeMessage();
+            MimeMessageHelper helper = new MimeMessageHelper(message, false, "UTF-8");
+            helper.setFrom(from);
+            helper.setTo(vendor.get(0));
+            helper.setSubject(oneLine("Progress approved: " + report.project() + " - " + report.wbs() + " "
+                    + report.task()));
+            helper.setText(approvedText(report, remark));
+            mailSender.send(message);
+        } catch (MessagingException | RuntimeException e) {
+            log.warn("Could not email the vendor about approved progress update {}", progressUpdateId, e);
+        }
+    }
+
+    // ponytail: plain text only, add an HTML template like progress-reported if vendors want branding.
+    static String approvedText(Report r, String remark) {
+        StringBuilder body = new StringBuilder("Hello ").append(r.vendor()).append(",\n\n")
+                .append("Your progress log has been approved by the engineer.\n\n")
+                .append("Project: ").append(r.project()).append('\n')
+                .append("Task: ").append(r.wbs()).append(' ').append(r.task()).append('\n');
+        if (hasQuantity(r)) {
+            body.append("Reported: ").append(number(r.doneQty())).append(" of ").append(number(r.qty())).append(' ')
+                    .append(r.unit()).append(" (").append(number(r.percent())).append("%)\n");
+        }
+        if (remark != null && !remark.isBlank()) {
+            body.append("Engineer's remark: ").append(remark.strip()).append('\n');
+        }
+        return body.toString();
     }
 
     void sendProgressReported(long progressUpdateId) {
@@ -209,7 +267,7 @@ public class EmailNotifier {
                 .append(r.vendor()).append(" on the project ").append(r.project()).append(".\n\n")
                 .append("Task: ").append(r.wbs()).append(' ').append(r.task()).append('\n');
         if (hasQuantity(r)) {
-            body.append("Done: ").append(number(r.doneQty())).append(" of ").append(number(r.qty())).append(' ')
+            body.append("Reported: ").append(number(r.doneQty())).append(" of ").append(number(r.qty())).append(' ')
                     .append(r.unit()).append(" (").append(number(r.percent())).append("%)\n");
         }
         body.append("Waiting for: ").append(waiting(r.recordedAt(), OffsetDateTime.now())).append('\n');
@@ -280,7 +338,7 @@ public class EmailNotifier {
                 .append(r.vendor()).append(" reported progress on the project ").append(r.project()).append(".\n\n")
                 .append("Task: ").append(r.wbs()).append(' ').append(r.task()).append('\n');
         if (hasQuantity(r)) {
-            body.append("Done: ").append(number(r.doneQty())).append(" of ").append(number(r.qty())).append(' ')
+            body.append("Reported: ").append(number(r.doneQty())).append(" of ").append(number(r.qty())).append(' ')
                     .append(r.unit()).append(" (").append(number(r.percent())).append("%)\n");
         }
         if (r.remark() != null && !r.remark().isBlank()) {

@@ -132,7 +132,7 @@ class EmailNotifierTest {
         Map<String, String> body = parts(first);
         String text = body.get("text/plain");
         assertTrue(text.contains("Vendor Vik reported progress on the project Daya."), text);
-        assertTrue(text.contains("Done: 400 of 1,601 Sqmts (24.98%)"), text);
+        assertTrue(text.contains("Reported: 400 of 1,601 Sqmts (24.98%)"), text);
         assertTrue(text.contains("Remark: Piling done on the left bay"), text);
 
         String html = body.get("text/html");
@@ -142,6 +142,20 @@ class EmailNotifierTest {
         assertTrue(html.contains("400") && html.contains("1,601 Sqmts"), html);
         assertTrue(html.contains("Piling done on the left bay"), html);
         assertTrue(html.contains("width=\"24%\"") && html.contains("width=\"76%\""), "progress bar widths");
+    }
+
+    @Test
+    void approvalEmailGoesToTheVendorEvenWithoutAReviewRemark() throws Exception {
+        JavaMailSender sender = mailSender();
+        long update = seededReport(null); // review_remark is NULL: the engineer approved without a remark
+
+        notifier(sender, true).sendProgressApproved(update);
+
+        ArgumentCaptor<MimeMessage> sent = ArgumentCaptor.forClass(MimeMessage.class);
+        verify(sender).send(sent.capture());
+        assertEquals("vendor@example.com", to(sent.getValue()));
+        assertEquals("Progress approved: Daya - 2.1.1 Sheet pile", sent.getValue().getSubject());
+        assertTrue(((String) sent.getValue().getContent()).contains("approved"));
     }
 
     @Test

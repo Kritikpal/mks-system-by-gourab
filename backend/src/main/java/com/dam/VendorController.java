@@ -40,7 +40,8 @@ import org.springframework.web.server.ResponseStatusException;
 public class VendorController {
 
     /**
-     * doneQty is the total done so far, in the task's unit; the percent is calculated from it.
+     * doneQty is the quantity done since the last approved update, in the task's unit (not the running total);
+     * an engineer's approval adds it to the task. The percent is this update's share of the task quantity.
      * A null actualStart or actualFinish keeps the current value. recordedAt is when it was entered on the device.
      */
     record ProgressRequest(
@@ -48,7 +49,8 @@ public class VendorController {
             LocalDateTime actualStart, LocalDateTime actualFinish,
             @Size(max = 1000) String remark, OffsetDateTime recordedAt) {}
 
-    private record TaskState(boolean summary, BigDecimal qty, LocalDateTime actualStart, LocalDateTime actualFinish) {}
+    private record TaskState(boolean summary, BigDecimal qty, BigDecimal doneQty, LocalDateTime actualStart,
+            LocalDateTime actualFinish) {}
 
     private static final String TASK_FIELDS = """
             SELECT t.id, t.parent_id AS "parentId", t.wbs, t.outline_level AS "outlineLevel", t.name,
@@ -101,9 +103,9 @@ public class VendorController {
             @Valid @RequestPart("data") ProgressRequest request,
             @RequestPart(value = "files", required = false) List<MultipartFile> files) {
         long userId = userId(token);
-        TaskState task = db.query("SELECT t.is_summary, t.qty, t.start, t.finish " + MY_TASK,
-                        (row, i) -> new TaskState(row.getBoolean(1), row.getBigDecimal(2),
-                                row.getObject(3, LocalDateTime.class), row.getObject(4, LocalDateTime.class)),
+        TaskState task = db.query("SELECT t.is_summary, t.qty, t.done_qty, t.start, t.finish " + MY_TASK,
+                        (row, i) -> new TaskState(row.getBoolean(1), row.getBigDecimal(2), row.getBigDecimal(3),
+                                row.getObject(4, LocalDateTime.class), row.getObject(5, LocalDateTime.class)),
                         taskId, userId)
                 .stream().findFirst().orElseThrow(() -> notFound("Task"));
         if (task.summary()) {
@@ -112,8 +114,10 @@ public class VendorController {
         if (task.qty().signum() == 0) {
             throw badRequest("This task has no quantity, so progress cannot be entered");
         }
-        if (request.doneQty().compareTo(task.qty()) > 0) {
-            throw badRequest("doneQty is more than the task quantity " + task.qty().stripTrailingZeros().toPlainString());
+        BigDecimal remaining = task.qty().subtract(task.doneQty());
+        if (request.doneQty().compareTo(remaining) > 0) {
+            throw badRequest("doneQty is more than the remaining quantity "
+                    + remaining.max(BigDecimal.ZERO).stripTrailingZeros().toPlainString());
         }
         LocalDateTime start = request.actualStart() != null ? request.actualStart() : task.actualStart();
         LocalDateTime finish = request.actualFinish() != null ? request.actualFinish() : task.actualFinish();
