@@ -57,7 +57,8 @@ public class VendorController {
                    t.is_summary AS "isSummary", t.is_milestone AS "isMilestone", t.start, t.finish,
                    t.duration_days AS "durationDays", t.qty, t.unit, t.done_qty AS "doneQty",
                    t.percent_complete AS "percentComplete",
-                   t.actual_start AS "actualStart", t.actual_finish AS "actualFinish"
+                   t.actual_start AS "actualStart", t.actual_finish AS "actualFinish",
+                   t.notify_count AS "notifyCount"
             FROM task t
             """;
 

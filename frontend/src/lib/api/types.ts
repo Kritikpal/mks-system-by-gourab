@@ -44,8 +44,27 @@ export interface Task {
   percentComplete: number;
   actualStart: string | null;
   actualFinish: string | null;
+  notifyCount?: number;
   /** The vendor's request still waiting for an engineer, if any. Only sent to admins. */
   pendingRequest?: ProgressEntry | null;
+}
+
+export interface DelayedTask extends Task {
+  delayDays: number;
+}
+
+export interface DelayNotifyResult {
+  sent: number;
+  notifiedAt: string;
+}
+
+export interface TaskNotification {
+  id: number;
+  kind: "DELAY" | "REMINDER";
+  sentBy: string;
+  recipientCount: number;
+  note: string | null;
+  sentAt: string;
 }
 
 export interface TaskInput {

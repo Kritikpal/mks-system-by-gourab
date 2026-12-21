@@ -5,13 +5,16 @@ import com.dam.Responses.ProjectSummary;
 import com.dam.Responses.Task;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMin;
-import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.HashMap;
 import java.util.List;
@@ -22,6 +25,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -61,7 +66,8 @@ public class AdminProjectController {
                    is_summary AS "isSummary", is_milestone AS "isMilestone", start, finish,
                    duration_days AS "durationDays", qty, unit, done_qty AS "doneQty",
                    percent_complete AS "percentComplete",
-                   actual_start AS "actualStart", actual_finish AS "actualFinish"
+                   actual_start AS "actualStart", actual_finish AS "actualFinish",
+                   notify_count AS "notifyCount"
             FROM task WHERE removed_in_import_id IS NULL AND project_id = :id""";
 
     private static final String SUMMARY = """
@@ -75,12 +81,15 @@ public class AdminProjectController {
     private final ProgressRollup rollup;
 
     private final ProgressStore progress;
+    private final EmailNotifier notifier;
 
-    AdminProjectController(JdbcClient db, ProjectExporter exporter, ProgressRollup rollup, ProgressStore progress) {
+    AdminProjectController(JdbcClient db, ProjectExporter exporter, ProgressRollup rollup, ProgressStore progress,
+            EmailNotifier notifier) {
         this.db = db;
         this.exporter = exporter;
         this.rollup = rollup;
         this.progress = progress;
+        this.notifier = notifier;
     }
 
     /** Creates an empty project; a later .mpp upload with the same title (and no GUID) fills it with tasks. */
@@ -155,6 +164,109 @@ public class AdminProjectController {
                 .forEach(entry -> pending.put(entry.taskId(), entry));
         return db.sql(TASK_SELECT + " ORDER BY mpp_id").param("id", id).query(Task.class).list().stream()
                 .map(task -> new AdminTask(task, pending.get(task.id()))).toList();
+    }
+
+    /** A delayed non-summary task whose planned finish has passed and completion is below 100%. */
+    record DelayedTask(@com.fasterxml.jackson.annotation.JsonUnwrapped Task task, long delayDays,
+            ProgressEntry pendingRequest) {}
+
+    record DelayReminder(@Size(max = 500) String note) {}
+
+    record BatchDelayReminder(@NotEmpty List<Long> taskIds, @Size(max = 500) String note) {}
+
+    record DelayNotified(int sent, OffsetDateTime notifiedAt) {}
+
+    record TaskNotification(long id, String kind, String sentBy, int recipientCount, String note,
+            OffsetDateTime sentAt) {}
+
+    @GetMapping("/{id}/delayed-tasks")
+    List<DelayedTask> delayedTasks(@PathVariable long id) {
+        get(id);
+        Map<Long, ProgressEntry> pending = new HashMap<>();
+        progress.find("WHERE t.project_id = ? AND p.status = 'PENDING' ORDER BY p.received_at, p.id", id)
+                .forEach(entry -> pending.put(entry.taskId(), entry));
+        LocalDate today = LocalDate.now();
+        return db.sql(TASK_SELECT
+                + " AND is_summary = false AND finish IS NOT NULL AND finish < now() AND percent_complete < 100"
+                + " ORDER BY finish ASC, mpp_id ASC")
+                .param("id", id).query(Task.class).list().stream()
+                .map(task -> new DelayedTask(task,
+                        Math.max(0L, ChronoUnit.DAYS.between(task.finish().toLocalDate(), today)),
+                        pending.get(task.id())))
+                .toList();
+    }
+
+    /** Emails all active vendors and engineers on the project about a delayed task. */
+    @PostMapping("/{id}/tasks/{taskId}/notify-delay")
+    DelayNotified notifyDelay(@AuthenticationPrincipal Jwt token, @PathVariable long id, @PathVariable long taskId,
+            @Valid @RequestBody(required = false) DelayReminder request) {
+        get(id);
+        Task current = db.sql(TASK_SELECT + " AND id = :task").param("id", id).param("task", taskId)
+                .query(Task.class).optional()
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Task not found"));
+        boolean delayed = !current.isSummary() && current.finish() != null
+                && current.finish().isBefore(LocalDateTime.now())
+                && current.percentComplete().compareTo(BigDecimal.valueOf(100)) < 0;
+        if (!delayed) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Only a delayed task can be notified about");
+        }
+        String admin = db.sql("SELECT name FROM app_user WHERE id = :id")
+                .param("id", Long.parseLong(token.getSubject())).query(String.class).single();
+        String note = request == null || request.note() == null || request.note().isBlank() ? null : request.note().strip();
+        int sent = notifier.notifyDelayedTask(id, taskId, admin, note);
+        db.sql("UPDATE task SET notify_count = notify_count + 1 WHERE id = :task").param("task", taskId).update();
+        db.sql("""
+                INSERT INTO task_notification (task_id, kind, sent_by, recipient_count, note)
+                VALUES (:task, 'DELAY', :admin, :sent, :note)""")
+                .param("task", taskId).param("admin", admin).param("sent", sent).param("note", note).update();
+        return new DelayNotified(sent, OffsetDateTime.now());
+    }
+
+    /** Emails all active vendors and engineers on the project about multiple selected delayed tasks in one email. */
+    @PostMapping("/{id}/delayed-tasks/notify")
+    DelayNotified notifyDelayedBatch(@AuthenticationPrincipal Jwt token, @PathVariable long id,
+            @Valid @RequestBody BatchDelayReminder request) {
+        get(id);
+        List<Long> ids = distinct(request.taskIds());
+        if (ids.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "At least one task must be selected");
+        }
+        List<Task> selected = db.sql(TASK_SELECT + " AND id IN (:ids)")
+                .param("id", id).param("ids", ids).query(Task.class).list();
+        if (selected.size() != ids.size()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "One or more tasks were not found");
+        }
+        LocalDateTime now = LocalDateTime.now();
+        boolean allDelayed = selected.stream().allMatch(t -> !t.isSummary() && t.finish() != null
+                && t.finish().isBefore(now) && t.percentComplete().compareTo(BigDecimal.valueOf(100)) < 0);
+        if (!allDelayed) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Only delayed tasks can be notified about");
+        }
+        String admin = db.sql("SELECT name FROM app_user WHERE id = :id")
+                .param("id", Long.parseLong(token.getSubject())).query(String.class).single();
+        String note = request.note() == null || request.note().isBlank() ? null : request.note().strip();
+        int sent = notifier.notifyDelayedTasks(id, ids, admin, note);
+        db.sql("UPDATE task SET notify_count = notify_count + 1 WHERE id IN (:ids)").param("ids", ids).update();
+        for (long tid : ids) {
+            db.sql("""
+                    INSERT INTO task_notification (task_id, kind, sent_by, recipient_count, note)
+                    VALUES (:task, 'DELAY', :admin, :sent, :note)""")
+                    .param("task", tid).param("admin", admin).param("sent", sent).param("note", note).update();
+        }
+        return new DelayNotified(sent, OffsetDateTime.now());
+    }
+
+    @GetMapping("/{id}/tasks/{taskId}/notifications")
+    List<TaskNotification> taskNotifications(@PathVariable long id, @PathVariable long taskId) {
+        get(id);
+        task(id, taskId);
+        return db.sql("""
+                SELECT id, kind, sent_by AS "sentBy", recipient_count AS "recipientCount",
+                       note, sent_at AS "sentAt"
+                FROM task_notification
+                WHERE task_id = :task
+                ORDER BY sent_at DESC, id DESC""")
+                .param("task", taskId).query(TaskNotification.class).list();
     }
 
     /**

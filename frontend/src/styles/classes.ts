@@ -3,7 +3,7 @@
  * and they only use the tokens from tokens.css and theme.css.
  */
 export const ui = {
-  page: "mx-auto flex min-h-0 w-full max-w-content flex-1 flex-col gap-section overflow-y-auto p-page",
+  page: "flex min-h-0 w-full flex-1 flex-col gap-section overflow-y-auto p-page",
   pageHeader: "flex flex-wrap items-start justify-between gap-stack",
   pageTitle: "text-title text-foreground",
   pageSubtitle: "text-subtitle text-muted-foreground",

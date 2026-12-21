@@ -1,4 +1,4 @@
-import { apiDownload, apiGet, apiSend, apiUpload } from "@/lib/api/client";
+import { apiBlob, apiDownload, apiGet, apiSend, apiUpload } from "@/lib/api/client";
 import type {
   Account,
   AccountDetail,
@@ -7,6 +7,8 @@ import type {
   Assignments,
   AssignmentsInput,
   CurrentUser,
+  DelayedTask,
+  DelayNotifyResult,
   LoginResponse,
   ProgressEntry,
   ProgressStatus,
@@ -16,17 +18,22 @@ import type {
   ScheduleImport,
   Task,
   TaskInput,
+  TaskNotification,
 } from "@/lib/api/types";
 
 export const queryKeys = {
   projects: ["projects"] as const,
   project: (id: number) => ["projects", id] as const,
   tasks: (id: number) => ["projects", id, "tasks"] as const,
+  taskNotifications: (projectId: number, taskId: number) =>
+    ["projects", projectId, "tasks", taskId, "notifications"] as const,
+  delayedTasks: (id: number) => ["projects", id, "delayed-tasks"] as const,
   assignments: (id: number) => ["projects", id, "assignments"] as const,
   accounts: (kind: AccountKind) => ["accounts", kind] as const,
   imports: (projectId: number) => ["imports", projectId] as const,
   allImports: ["imports"] as const,
-  progress: (status?: ProgressStatus) => ["progress", status ?? "ALL"] as const,
+  progress: (status?: ProgressStatus, projectId?: number) =>
+    ["progress", status ?? "ALL", projectId ?? "ALL"] as const,
 };
 
 export const authApi = {
@@ -43,6 +50,18 @@ export const projectsApi = {
   remove: (id: number, force: boolean) =>
     apiSend<void>("DELETE", `/api/admin/projects/${id}${force ? "?force=true" : ""}`),
   tasks: (id: number) => apiGet<Task[]>(`/api/admin/projects/${id}/tasks`),
+  taskNotifications: (projectId: number, taskId: number) =>
+    apiGet<TaskNotification[]>(`/api/admin/projects/${projectId}/tasks/${taskId}/notifications`),
+  delayedTasks: (id: number) => apiGet<DelayedTask[]>(`/api/admin/projects/${id}/delayed-tasks`),
+  notifyDelayedTasks: (projectId: number, taskIds: number[], note: string) =>
+    apiSend<DelayNotifyResult>("POST", `/api/admin/projects/${projectId}/delayed-tasks/notify`, {
+      taskIds,
+      note: note.trim() || null,
+    }),
+  notifyDelayedTask: (projectId: number, taskId: number, note: string) =>
+    apiSend<DelayNotifyResult>("POST", `/api/admin/projects/${projectId}/tasks/${taskId}/notify-delay`, {
+      note: note.trim() || null,
+    }),
   updateTask: (projectId: number, taskId: number, input: TaskInput) =>
     apiSend<Task>("PUT", `/api/admin/projects/${projectId}/tasks/${taskId}`, input),
   /** Downloads the schedule rebuilt from the database as MS Project XML. */
@@ -66,10 +85,18 @@ export const importsApi = {
 };
 
 export const progressApi = {
-  list: (status?: ProgressStatus) => apiGet<ProgressEntry[]>(`/api/admin/progress${status ? `?status=${status}` : ""}`),
+  list: (status?: ProgressStatus, projectId?: number) => {
+    const params = new URLSearchParams();
+    if (status) params.set("status", status);
+    if (projectId !== undefined) params.set("projectId", String(projectId));
+    const qs = params.toString();
+    return apiGet<ProgressEntry[]>(`/api/admin/progress${qs ? `?${qs}` : ""}`);
+  },
   /** Emails the project's engineers to review a pending request. */
   notifyEngineers: (entryId: number, note: string) =>
     apiSend<ReminderResult>("POST", `/api/admin/progress/${entryId}/notify`, { note: note.trim() || null }),
+  fetchAttachmentBlob: (entryId: number, fileId: number) =>
+    apiBlob(`/api/admin/progress/${entryId}/attachments/${fileId}`),
   download: (entryId: number, file: { id: number; fileName: string }) =>
     apiDownload(`/api/admin/progress/${entryId}/attachments/${file.id}`, file.fileName),
 };

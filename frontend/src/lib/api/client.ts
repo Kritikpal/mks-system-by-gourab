@@ -87,6 +87,12 @@ function fileNameFrom(header: string | null, fallback: string): string {
   return header?.match(/filename="?([^";]+)"?/i)?.[1] ?? fallback;
 }
 
+/** Fetches a protected binary resource (e.g. image preview) as a Blob. */
+export async function apiBlob(path: string): Promise<Blob> {
+  const response = await send(path, {});
+  return response.blob();
+}
+
 /** Downloads a protected file by sending the token, then saving the result in the browser. */
 export async function apiDownload(path: string, fallbackName: string): Promise<void> {
   const response = await send(path, {});

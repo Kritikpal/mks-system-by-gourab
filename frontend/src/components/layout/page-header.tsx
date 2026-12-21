@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { ui } from "@/styles/classes";
 
 type Props = {
-  title: string;
+  title: ReactNode;
   description?: string;
   actions?: ReactNode;
 };

@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title th:text="${subject}">Delayed Task Notification</title>
+</head>
+<body style="margin:0;padding:0;background-color:#FBF3E8;font-family:'Segoe UI',Helvetica,Arial,sans-serif;font-size:14px;line-height:1.6;color:#3B2414;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#FBF3E8;">
+    <tr>
+      <td align="center" style="padding:32px 16px;">
+        <table role="presentation" width="660" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:660px;">
+
+          <!-- Brand bar: warm terracotta -->
+          <tr>
+            <td style="background-color:#7A3E1D;padding:20px 28px;border-radius:14px 14px 0 0;">
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+                <tr>
+                  <td style="font-family:Georgia,'Times New Roman',serif;font-size:20px;letter-spacing:3px;color:#FFF8EE;text-transform:uppercase;"
+                      th:text="${appName}">Prabaha</td>
+                  <td align="right" style="font-size:11px;letter-spacing:2px;color:#F5C98B;text-transform:uppercase;font-weight:600;">
+                    Delay Alert
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+          <tr><td style="background-color:#C94A29;height:3px;line-height:3px;font-size:0;">&nbsp;</td></tr>
+
+          <!-- Formal Body & Table -->
+          <tr>
+            <td style="background-color:#FFFDF9;padding:28px;border-left:1px solid #EFDFC8;border-right:1px solid #EFDFC8;border-bottom:1px solid #EFDFC8;border-radius:0 0 14px 14px;">
+              <p style="margin:0 0 14px 0;">
+                Dear <strong style="color:#3B2414;" th:text="${recipientName}">Team Member</strong>,
+              </p>
+
+              <p style="margin:0 0 14px 0;color:#5C4634;">
+                This is to inform you that <strong style="color:#3B2414;" th:text="${admin}">Admin</strong> has flagged
+                <span th:text="${taskCount == 1 ? '1 delayed task' : taskCount + ' delayed tasks'}">1 delayed task</span>
+                under project <strong style="color:#3B2414;" th:text="${project}">Project</strong> that has passed its planned finish date and requires attention.
+              </p>
+
+              <p th:if="${note != null}" style="margin:0 0 16px 0;padding:12px 16px;background-color:#FFF4E0;border-left:4px solid #E8A24A;border-radius:6px;color:#3B2414;">
+                <strong style="color:#8A4B10;">Note from <span th:text="${admin}">Admin</span>:</strong>
+                <span style="white-space:pre-wrap;" th:text="${note}">Note</span>
+              </p>
+
+              <p style="margin:0 0 18px 0;color:#5C4634;">
+                Please review the task details below and update the progress or share a recovery schedule in
+                <span th:text="${appName}">Prabaha</span> at your earliest convenience.
+              </p>
+
+              <p style="margin:0 0 24px 0;color:#5C4634;">
+                Regards,<br>
+                <strong style="color:#7A3E1D;" th:text="${appName} + ' Team'">Prabaha Team</strong>
+              </p>
+
+              <table role="presentation" width="100%" cellpadding="8" cellspacing="0" border="1"
+                     style="border-collapse:collapse;border-color:#EFDFC8;font-size:13px;">
+                <thead>
+                  <tr style="background-color:#FBF3E8;text-align:left;color:#7A3E1D;">
+                    <th style="border:1px solid #EFDFC8;padding:9px 10px;">WBS</th>
+                    <th style="border:1px solid #EFDFC8;padding:9px 10px;">Task Name</th>
+                    <th style="border:1px solid #EFDFC8;padding:9px 10px;">Planned Finish</th>
+                    <th style="border:1px solid #EFDFC8;padding:9px 10px;">Delay</th>
+                    <th style="border:1px solid #EFDFC8;padding:9px 10px;">Progress</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr th:each="item : ${tasks}">
+                    <td style="border:1px solid #EFDFC8;padding:8px 10px;font-family:Consolas,monospace;color:#7C6650;" th:text="${item.wbs}">1.1</td>
+                    <td style="border:1px solid #EFDFC8;padding:8px 10px;color:#3B2414;" th:text="${item.task}">Task name</td>
+                    <td style="border:1px solid #EFDFC8;padding:8px 10px;white-space:nowrap;color:#5C4634;" th:text="${item.plannedFinish}">10 Dec 2026</td>
+                    <td style="border:1px solid #EFDFC8;padding:8px 10px;color:#B91C1C;font-weight:600;white-space:nowrap;" th:text="${item.delayDays}">3 days</td>
+                    <td style="border:1px solid #EFDFC8;padding:8px 10px;white-space:nowrap;color:#3B2414;" th:text="${item.percent} + '%'">25%</td>
+                  </tr>
+                </tbody>
+              </table>
+            </td>
+          </tr>
+
+          <tr>
+            <td align="center" style="padding:18px 16px 0 16px;font-size:12px;line-height:18px;color:#A8957E;">
+              This is an automated notification sent to assigned vendors and engineers on
+              <span th:text="${project}">Project</span>.
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>

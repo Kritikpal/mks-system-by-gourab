@@ -57,6 +57,10 @@ public class AdminProgressController {
                 Long.parseLong(token.getSubject()));
         String note = request == null || request.note() == null || request.note().isBlank() ? null : request.note().strip();
         int sent = notifier.remind(id, admin, note);
+        Long taskId = db.queryForObject("SELECT task_id FROM progress_update WHERE id = ?", Long.class, id);
+        db.update("UPDATE task SET notify_count = notify_count + 1 WHERE id = ?", taskId);
+        db.update("INSERT INTO task_notification (task_id, kind, sent_by, recipient_count, note) VALUES (?, 'REMINDER', ?, ?, ?)",
+                taskId, admin, sent, note);
         OffsetDateTime at = db.queryForObject(
                 "UPDATE progress_update SET last_reminded_at = now() WHERE id = ? RETURNING last_reminded_at",
                 OffsetDateTime.class, id);

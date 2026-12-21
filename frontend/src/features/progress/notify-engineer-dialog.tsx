@@ -3,13 +3,12 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Loader2, Send } from "lucide-react";
 import { useState, type FormEvent } from "react";
-import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Textarea } from "@/components/ui/textarea";
 import { progressApi } from "@/lib/api/endpoints";
-import type { ProgressEntry } from "@/lib/api/types";
+import type { ProgressEntry, ReminderResult } from "@/lib/api/types";
 import { errorMessage } from "@/lib/format";
 import { ui } from "@/styles/classes";
 
@@ -19,19 +18,28 @@ type Props = {
   /** The pending request to remind about; the dialog is closed while this is null. */
   entry: ProgressEntry | null;
   onClose: () => void;
+  onSent?: (result: ReminderResult) => void;
 };
 
-export function NotifyEngineerDialog({ entry, onClose }: Props) {
+export function NotifyEngineerDialog({ entry, onClose, onSent }: Props) {
   return (
     <Dialog open={entry !== null} onOpenChange={(open) => (open ? undefined : onClose())}>
       <DialogContent className={ui.dialogNarrow}>
-        {entry ? <NotifyForm entry={entry} onDone={onClose} /> : null}
+        {entry ? <NotifyForm entry={entry} onDone={onClose} onSent={onSent} /> : null}
       </DialogContent>
     </Dialog>
   );
 }
 
-function NotifyForm({ entry, onDone }: { entry: ProgressEntry; onDone: () => void }) {
+function NotifyForm({
+  entry,
+  onDone,
+  onSent,
+}: {
+  entry: ProgressEntry;
+  onDone: () => void;
+  onSent?: (result: ReminderResult) => void;
+}) {
   const queryClient = useQueryClient();
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -39,8 +47,11 @@ function NotifyForm({ entry, onDone }: { entry: ProgressEntry; onDone: () => voi
   const send = useMutation({
     mutationFn: () => progressApi.notifyEngineers(entry.id, note),
     onSuccess: async (result) => {
-      await queryClient.invalidateQueries({ queryKey: ["progress"] });
-      toast.success(result.sent === 1 ? "Reminder sent to 1 engineer" : `Reminder sent to ${result.sent} engineers`);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["progress"] }),
+        queryClient.invalidateQueries({ queryKey: ["projects"] }),
+      ]);
+      onSent?.(result);
       onDone();
     },
     onError: (failure) => setError(errorMessage(failure)),

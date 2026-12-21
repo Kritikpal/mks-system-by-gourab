@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { ArrowLeft, Download, Pencil, Trash2, Users } from "lucide-react";
+import { AlertTriangle, ArrowLeft, CalendarRange, Download, ListTodo, Pencil, Trash2, Upload, Users } from "lucide-react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
@@ -16,6 +16,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ROUTES } from "@/config/routes";
 import { AssignDialog } from "@/features/projects/assign-dialog";
 import { DeleteProjectDialog } from "@/features/projects/delete-project-dialog";
+import { DelayedTasksTable } from "@/features/projects/delayed-tasks-table";
 import { ImportHistoryTable } from "@/features/imports/import-history-table";
 import { ImportUploadForm } from "@/features/imports/import-upload-form";
 import { ProjectFormDialog } from "@/features/projects/project-form-dialog";
@@ -32,6 +33,7 @@ export function ProjectDetailView() {
   const router = useRouter();
   const project = useQuery({ queryKey: queryKeys.project(id), queryFn: () => projectsApi.get(id), enabled: Number.isFinite(id) });
   const assignments = useQuery({ queryKey: queryKeys.assignments(id), queryFn: () => projectsApi.assignments(id), enabled: Number.isFinite(id) });
+  const delayedTasks = useQuery({ queryKey: queryKeys.delayedTasks(id), queryFn: () => projectsApi.delayedTasks(id), enabled: Number.isFinite(id) });
   const exporting = useMutation({
     mutationFn: projectsApi.exportSchedule,
     onError: (failure) => toast.error(errorMessage(failure)),
@@ -97,15 +99,41 @@ export function ProjectDetailView() {
         }
       />
       <Tabs defaultValue="tasks" className={ui.tabsFill}>
-        <TabsList>
-          <TabsTrigger value="tasks">Tasks</TabsTrigger>
-          <TabsTrigger value="timeline">Timeline</TabsTrigger>
-          <TabsTrigger value="people">People</TabsTrigger>
-          <TabsTrigger value="imports">Imports</TabsTrigger>
+        <TabsList variant="line" className="w-full justify-start gap-2 rounded-none border-b border-border pb-0">
+          <TabsTrigger value="tasks" className="gap-1.5 px-3 py-2">
+            <ListTodo className={ui.icon} />
+            Tasks
+          </TabsTrigger>
+          <TabsTrigger value="delayed" className="gap-1.5 px-3 py-2">
+            <AlertTriangle className={`${ui.icon} text-rose-500`} />
+            Delayed tasks
+            {delayedTasks.data && delayedTasks.data.length > 0 ? (
+              <Badge variant="destructive" className="ml-0.5 h-5 min-w-5 px-1.5 text-[11px]">
+                {delayedTasks.data.length}
+              </Badge>
+            ) : null}
+          </TabsTrigger>
+          <TabsTrigger value="timeline" className="gap-1.5 px-3 py-2">
+            <CalendarRange className={ui.icon} />
+            Timeline
+          </TabsTrigger>
+          <TabsTrigger value="people" className="gap-1.5 px-3 py-2">
+            <Users className={ui.icon} />
+            People
+          </TabsTrigger>
+          <TabsTrigger value="imports" className="gap-1.5 px-3 py-2">
+            <Upload className={ui.icon} />
+            Imports
+          </TabsTrigger>
         </TabsList>
         <TabsContent value="tasks" className={ui.tabPanel}>
           <Card className={ui.tableCard}>
             <TaskTable projectId={id} />
+          </Card>
+        </TabsContent>
+        <TabsContent value="delayed" className={ui.tabPanel}>
+          <Card className={ui.tableCard}>
+            <DelayedTasksTable projectId={id} projectTitle={data.title} />
           </Card>
         </TabsContent>
         <TabsContent value="timeline" className={ui.tabPanel}>

@@ -1,0 +1,518 @@
+================================================================================
+IMPLEMENTATION LOG - MKS / DAM System
+================================================================================
+
+[2026-12-15] Project Detail: Delay Tasks Tab & Email Notification
+--------------------------------------------------------------------------------
+Summary:
+Added a "Delay tasks" tab on the admin Project Detail page to list overdue
+incomplete tasks and allow admins to send email alerts to all assigned Vendors
+and Engineers on the project.
+
+Backend Changes:
+- backend/src/main/java/com/dam/AdminProjectController.java
+  * Added GET /api/admin/projects/{id}/delayed-tasks
+    Fetches non-summary, non-removed tasks where finish < now() and
+    percent_complete < 100, returning task details with computed delayDays.
+  * Added POST /api/admin/projects/{id}/tasks/{taskId}/notify-delay
+    Validates the task is delayed and sends an email notification (with optional
+    admin note) to all active Vendors and Engineers mapped to the project.
+- backend/src/main/java/com/dam/EmailNotifier.java
+  * Added projectMemberEmails(projectId) and notifyDelayedTask(...) to render
+    and send HTML + plain-text delay alert emails.
+- backend/src/main/resources/templates/email/delay-notification.html
+  * Added Thymeleaf HTML email template for delayed task alerts.
+
+Frontend Changes:
+- frontend/src/lib/api/types.ts
+  * Added DelayedTask and DelayNotifyResult interfaces.
+- frontend/src/lib/api/endpoints.ts
+  * Added queryKeys.delayedTasks, projectsApi.delayedTasks, and
+    projectsApi.notifyDelayedTask.
+- frontend/src/features/projects/delayed-tasks-table.tsx
+  * Added table listing delayed tasks (WBS, Task, Planned finish, Delay days,
+    Progress, and a Notify button).
+- frontend/src/features/projects/notify-delay-dialog.tsx
+  * Added confirmation modal with optional note to trigger the delay email.
+- frontend/src/features/projects/project-detail-view.tsx
+  * Added the "Delay tasks" tab alongside Tasks, Timeline, People, and Imports.
+
+[2026-12-15] Delay Tasks: Multi-Select Checkboxes & Single Batch Notify Button
+--------------------------------------------------------------------------------
+Summary:
+Replaced per-row Notify buttons in the Delay tasks tab with row checkboxes
+(plus Select All) and a single top-right Notify button that sends one combined
+delay alert email for all selected tasks.
+
+Backend Changes:
+- backend/src/main/java/com/dam/AdminProjectController.java
+  * Added POST /api/admin/projects/{id}/delayed-tasks/notify accepting
+    { taskIds, note } to validate all selected delayed tasks and send one email.
+- backend/src/main/java/com/dam/EmailNotifier.java
+  * Added notifyDelayedTasks(...) to format and send a combined HTML and
+    plain-text email listing all selected delayed tasks.
+- backend/src/main/resources/templates/email/delay-notification.html
+  * Updated template to render a list of one or more delayed tasks.
+
+Frontend Changes:
+- frontend/src/lib/api/endpoints.ts
+  * Added projectsApi.notifyDelayedTasks(projectId, taskIds, note).
+- frontend/src/features/projects/delayed-tasks-table.tsx
+  * Added header and row checkboxes, removed per-row Actions column, and added
+    a single top-right Notify (N) button.
+- frontend/src/features/projects/notify-delay-dialog.tsx
+  * Updated dialog to send a single batch notification for all checked tasks.
+
+[2026-12-15] UI Rename: Engineers -> Employees
+--------------------------------------------------------------------------------
+Summary:
+Renamed user-facing "Engineer" / "Engineers" labels across the frontend UI to
+"Employee" / "Employees" while keeping backend API routes and ENGINEER role
+identifiers intact for mobile app compatibility.
+
+Frontend Changes:
+- frontend/src/config/nav.ts (Sidebar label: "Employees")
+- frontend/src/app/(admin)/admin/engineers/page.tsx (title="Employees", noun="employee")
+- frontend/src/features/dashboard/dashboard-view.tsx (StatCard label="Employees")
+- frontend/src/features/projects/project-detail-view.tsx (PeopleCard title="Employees")
+- frontend/src/features/projects/assign-dialog.tsx (PeoplePicker legend="Employees")
+- frontend/src/features/projects/pending-request-dialog.tsx
+- frontend/src/features/projects/task-table.tsx
+- frontend/src/features/projects/notify-delay-dialog.tsx
+- frontend/src/features/progress/progress-view.tsx
+- frontend/src/features/progress/notify-engineer-dialog.tsx
+
+[2026-12-15] Backend Text Rename: Engineer -> Employee
+--------------------------------------------------------------------------------
+Summary:
+Updated user-facing backend email copy, templates, and API error messages from
+"engineer" to "employee" while keeping the database role (ENGINEER) and API
+routes (/api/engineer/**, /api/admin/engineers) unchanged for mobile app and
+database compatibility.
+
+Backend Changes:
+- backend/src/main/java/com/dam/EmailNotifier.java
+- backend/src/main/resources/templates/email/progress-reminder.html
+- backend/src/main/resources/templates/email/progress-reported.html
+
+[2026-12-15] Progress Requests: Photo Preview Popup & +N More Attachments
+--------------------------------------------------------------------------------
+Summary:
+Updated the Progress requests table so clicking an attachment opens a photo
+preview popup instead of immediately downloading, and multiple attachments show
+only the first file plus a "+N more" button to view all photos in the popup.
+
+Frontend Changes:
+- frontend/src/lib/api/client.ts & frontend/src/lib/api/endpoints.ts
+  * Added apiBlob(...) and progressApi.fetchAttachmentBlob(...) to fetch
+    authenticated image blobs for inline preview.
+- frontend/src/features/progress/attachment-preview-dialog.tsx
+  * Added popup dialog with image preview, Previous/Next navigation, clickable
+    file selector pills for all attachments, and an optional Download button.
+- frontend/src/features/progress/progress-view.tsx
+  * Updated the Files column to show the first attachment and a "+N more"
+    button when additional attachments exist, both opening the preview popup.
+
+[2026-12-15] Project Tasks Table: Status & Phase Color Coding
+--------------------------------------------------------------------------------
+Summary:
+Added status-based row color coding, badges, and summary phase shading to the
+Tasks table so phases, completed tasks, in-progress tasks, delayed tasks, and
+milestones stand out visually.
+
+Frontend Changes:
+- frontend/src/features/projects/task-table.tsx
+  * Added taskStatusKind(...) and ROW_CLASS styling for summary phases
+    (Level 1 & sub-phases), Completed (emerald), In progress (sky), Delayed
+    (rose + Delayed badge + highlighted finish date), and Milestones (amber).
+  * Added a compact color legend bar above the Tasks table.
+
+[2026-12-15] Project Tasks Table: WBS Section Color Coding
+--------------------------------------------------------------------------------
+Summary:
+Replaced status-based row colors with WBS-section color coding so each WBS
+section (1, 1.1, 1.2, 2, 2.1, 2.2, etc.) receives its own distinct row tint
+and left accent border.
+
+Frontend Changes:
+- frontend/src/features/projects/task-table.tsx
+  * Added WBS_PALETTE and wbsGroupKey(...) (grouping by the first two WBS
+    segments such as "1", "1.1", "2", "2.2") to assign distinct colors per
+    WBS section in order of appearance.
+
+[2026-12-15] Project Tasks Table: Reverted Row Colors
+--------------------------------------------------------------------------------
+Summary:
+Removed row color coding from the Tasks table per user request, restoring the
+default clean table appearance.
+
+Frontend Changes:
+- frontend/src/features/projects/task-table.tsx
+
+[2026-12-15] Progress Requests: Avatar Group Photo Thumbnails
+--------------------------------------------------------------------------------
+Summary:
+Replaced the attachment filename buttons in the Progress requests table with an
+overlapping circular AvatarGroup thumbnail stack and a "+N" overflow circle.
+
+Frontend Changes:
+- frontend/src/features/progress/attachment-avatar-group.tsx
+  * Added AttachmentAvatarGroup using Avatar, AvatarImage, AvatarFallback,
+    AvatarGroup, and AvatarGroupCount (up to 3 circular thumbnails + "+N"
+    overflow circle; clicking any circle opens the photo preview popup).
+- frontend/src/features/progress/progress-view.tsx
+  * Rendered AttachmentAvatarGroup in the Files column.
+
+[2026-12-15] Progress Requests: Square Photo Thumbnails
+--------------------------------------------------------------------------------
+Summary:
+Changed the attachment thumbnail stack and "+N" overflow badge from circles
+to square thumbnails (rounded-md).
+
+Frontend Changes:
+- frontend/src/features/progress/attachment-avatar-group.tsx
+
+[2026-12-17] UI & Copy Updates: Engineers, Delayed Tasks Tab Design, Approval History
+--------------------------------------------------------------------------------
+Summary:
+1. Renamed "Employee / Employees" back to "Engineer / Engineers" across
+   frontend UI labels and backend email templates/messages.
+2. Renamed "Delay tasks" tab to "Delayed tasks", added icons and a delayed
+   task count badge, and switched Project Detail tabs to a bottom-bordered
+   underline tab bar design (variant="line").
+3. Renamed "Progress requests" to "Approval History" in sidebar navigation and
+   the progress page header/empty state.
+
+Files Updated:
+- Backend: EmailNotifier.java, progress-reminder.html, progress-reported.html
+- Frontend: nav.ts, engineers/page.tsx, dashboard-view.tsx,
+  project-detail-view.tsx, assign-dialog.tsx, pending-request-dialog.tsx,
+  task-table.tsx, notify-delay-dialog.tsx, progress-view.tsx,
+  notify-engineer-dialog.tsx
+
+[2026-12-17] shadcn/ui Tabs on Approval History + Reports & Configuration Pages
+--------------------------------------------------------------------------------
+Summary:
+1. Updated Approval History filter bar to use shadcn/ui Tabs (variant="line")
+   matching the Project Detail tabs design.
+2. Added "Reports" and "Configuration" items to the sidebar navigation under
+   System, along with their App Router pages built with shadcn/ui components.
+
+Frontend Changes:
+- frontend/src/features/progress/progress-view.tsx (shadcn Tabs filter bar)
+- frontend/src/config/routes.ts (added reports and configuration routes)
+- frontend/src/config/nav.ts (added System nav group: Reports, Configuration)
+- frontend/src/features/reports/reports-view.tsx & app/(admin)/admin/reports/page.tsx
+- frontend/src/features/configuration/configuration-view.tsx & app/(admin)/admin/configuration/page.tsx
+
+[2026-12-17] Configuration Page Blank & Sidebar Order Updated
+--------------------------------------------------------------------------------
+Summary:
+1. Cleared the Configuration page content so it renders a blank page with only
+   the PageHeader.
+2. Reordered the System sidebar items so Configuration appears before Reports.
+
+Frontend Changes:
+- frontend/src/features/configuration/configuration-view.tsx
+- frontend/src/config/nav.ts
+
+[2026-12-17] Project Tasks & Delayed Tasks: shadcn/ui Search Functionality
+--------------------------------------------------------------------------------
+Summary:
+Added search filtering by WBS or task name to both the Tasks and Delayed tasks
+tabs using shadcn/ui InputGroup components.
+
+Frontend Changes:
+- frontend/src/components/common/search-input.tsx
+  * Added reusable SearchInput built with InputGroup, InputGroupAddon,
+    InputGroupInput, and InputGroupButton (clear button).
+- frontend/src/features/projects/task-table.tsx
+  * Added SearchInput toolbar and live WBS/name filtering.
+- frontend/src/features/projects/delayed-tasks-table.tsx
+  * Added SearchInput toolbar alongside selection count and Notify button.
+
+[2026-12-17] Reports Page: Graphical Charts (Donut & Bar Charts)
+--------------------------------------------------------------------------------
+Summary:
+Added graphical visualizations to the Reports page using shadcn/ui Card layouts,
+an SVG donut chart for approval status distribution, and a horizontal bar chart
+comparing task counts across projects.
+
+Frontend Changes:
+- frontend/src/features/reports/reports-view.tsx
+
+[2026-12-17] App Title Updated to Odia (ପ୍ରବାହ)
+--------------------------------------------------------------------------------
+Summary:
+Updated APP_NAME in frontend/src/config/env.ts from "Prabaha" to Odia "ପ୍ରବାହ",
+which updates the browser tab title, sidebar Brand header, and Login page title.
+
+Frontend Changes:
+- frontend/src/config/env.ts
+
+[2026-12-17] Login Page: Centered & Prominent Odia Brand Title
+--------------------------------------------------------------------------------
+Summary:
+Centered the Odia brand title (ପ୍ରବାହ) on the Login page and increased its
+size and visual emphasis (text-2xl font-bold text-primary) while keeping the
+sidebar Brand compact.
+
+Frontend Changes:
+- frontend/src/components/layout/brand.tsx (added prominent prop)
+- frontend/src/features/auth/login-view.tsx (centered CardHeader + Brand prominent)
+
+[2026-12-17] Login Page: Stylish Split-Panel Redesign
+--------------------------------------------------------------------------------
+Summary:
+Redesigned the Login page with an atmospheric gradient background, a two-column
+elevated shadcn/ui Card featuring a branded Odia (ପ୍ରବାହ) left hero panel on
+desktop, and a clean sign-in form on the right.
+
+Frontend Changes:
+- frontend/src/features/auth/login-view.tsx
+
+[2026-12-17] Login Page: Dam Construction Image & Simplified Hero
+--------------------------------------------------------------------------------
+Summary:
+Replaced the text-heavy left panel on the Login page with a dam construction
+photo and a clean dark gradient overlay showing only the Odia brand (ପ୍ରବାହ).
+
+Frontend Changes:
+- frontend/public/dam-construction.jpg (added dam construction image)
+- frontend/src/features/auth/login-view.tsx
+
+[2026-12-17] Login Page: Centered Card Over Full-Screen Dam Background
+--------------------------------------------------------------------------------
+Summary:
+Made /dam-construction.jpg fill the entire login page background with a subtle
+dark backdrop, centered the login Card, and placed the Odia brand (ପ୍ରବାହ)
+above "Welcome back".
+
+Frontend Changes:
+- frontend/src/features/auth/login-view.tsx
+
+[2026-12-17] Login Page: Larger Odia Brand & Removed "Welcome back"
+--------------------------------------------------------------------------------
+Summary:
+Removed the "Welcome back" heading on the Login page and enlarged the Odia
+brand title (ପ୍ରବାହ) to text-4xl sm:text-5xl.
+
+Frontend Changes:
+- frontend/src/components/layout/brand.tsx
+- frontend/src/features/auth/login-view.tsx
+
+[2026-12-17] Reports Page: Project-First Selection & Scoped Charts
+--------------------------------------------------------------------------------
+Summary:
+Updated ReportsView so the user selects a project first via a shadcn/ui Select
+dropdown, then views project-scoped KPIs, Task Progress Donut chart, Approval
+History Bar chart, Delayed Tasks table, and Excel/MS Project exports.
+
+Frontend Changes:
+- frontend/src/lib/api/endpoints.ts (added optional projectId param to progressApi.list)
+- frontend/src/features/reports/reports-view.tsx
+
+[2026-12-17] Demo Data Seeder: 3 Dam Projects, Tasks, Vendors & Engineers
+--------------------------------------------------------------------------------
+Summary:
+Added DemoDataSeeder (ApplicationRunner) to idempotently seed 3 dam construction
+projects with WBS summary/leaf tasks, 3 dummy vendors, 3 dummy engineers, and
+project assignments on backend startup.
+
+Backend Changes:
+- backend/src/main/java/com/dam/DemoDataSeeder.java
+  * Seeds Vendors: Kalinga Infra Works, Mahanadi Civil Contractors, Odisha Hydro Builders
+  * Seeds Engineers: Er. Rajesh Panda, Er. Subhashree Das, Er. Bikash Mohanty
+  * Seeds Projects: Hirakud Spillway Rehabilitation, Rengali Barrage & Canal
+    Headworks, Indravati Cofferdam & Intake Tunnel
+
+[2026-12-17] Project Tasks Table: Chip-Style Indicators & Matching Row Colors
+--------------------------------------------------------------------------------
+Summary:
+Replaced dot indicators in the Tasks table with labeled chip-style Badges
+(Pending approval, Pending review, Delayed, Completed, In progress) and styled
+each row's background tint and left border to match its indicator color.
+
+Frontend Changes:
+- frontend/src/features/projects/task-table.tsx
+
+[2026-12-17] Project Tasks: Inline Approval History Timeline & Attachment Gallery
+--------------------------------------------------------------------------------
+Summary:
+Removed Approval History from the sidebar menu and integrated per-task
+approval history directly into the Project Tasks list. Clicking any task name
+or the History icon in the Actions column opens a modal with a Timeline view of
+history entries and an Attachment Gallery (showing all task attachments by
+default, or filtering to a clicked history entry).
+
+Frontend Changes:
+- frontend/src/config/nav.ts (removed Approval History from sidebar menu)
+- frontend/src/features/projects/task-history-dialog.tsx
+  * Added TaskHistoryDialog with interactive Timeline view, Attachment Gallery,
+    and inline Lightbox preview/download.
+- frontend/src/features/projects/task-table.tsx
+  * Made task names clickable and added a History icon button in Actions.
+
+[2026-12-17] Full-Screen Task History Page, Notify Count & Milestone/Phase Overview
+--------------------------------------------------------------------------------
+Summary:
+1. Replaced the TaskHistoryDialog modal with a dedicated full-screen route
+   (/admin/projects/[id]/tasks/[taskId]).
+2. Added task.notify_count in PostgreSQL (V7__task_notify_count.sql), incremented
+   when admins send delay alerts or engineer reminders, and displayed as a
+   "Notified N×" chip next to the task name.
+3. When clicking a Milestone or Summary phase, the full-screen page shows all
+   delayed, pending, and sub-tasks in one view so the user can drill into any
+   individual task.
+
+Backend Changes:
+- backend/src/main/resources/db/migration/V7__task_notify_count.sql
+- backend/src/main/java/com/dam/Responses.java
+- backend/src/main/java/com/dam/AdminProjectController.java
+- backend/src/main/java/com/dam/AdminProgressController.java
+- backend/src/main/java/com/dam/VendorController.java
+
+Frontend Changes:
+- frontend/src/lib/api/types.ts & frontend/src/config/routes.ts
+- frontend/src/features/projects/task-detail-view.tsx
+- frontend/src/app/(admin)/admin/projects/[id]/tasks/[taskId]/page.tsx
+- frontend/src/features/projects/task-table.tsx
+
+[2026-12-17] Task Detail View: Fixed Clipped Phase Card & Added Filters
+--------------------------------------------------------------------------------
+Summary:
+Fixed the flex-shrink clipping bug on the "Tasks in this phase" Card inside
+ui.page, added a scrollable container (max-h-72), and added All/Delayed/Pending
+filter pills + SearchInput for large phases.
+
+Frontend Changes:
+- frontend/src/features/projects/task-detail-view.tsx
+
+[2026-12-17] Milestone / Phase View: Delayed & Pending Tasks Only Before Drill-Down
+--------------------------------------------------------------------------------
+Summary:
+Updated TaskDetailView so clicking a Milestone or Summary phase shows only its
+Delayed and Pending tasks first (without showing the combined timeline/gallery).
+Clicking any of those tasks opens its individual History Timeline and
+Attachment Gallery page.
+
+Frontend Changes:
+- frontend/src/features/projects/task-detail-view.tsx
+
+[2026-12-17] History Timeline UI: Aligned Circles & Connector Line
+--------------------------------------------------------------------------------
+Summary:
+Replaced the negative-offset absolute timeline dot with a flex-centered rail
+column (top connector, centered dot, bottom connector) so circles align
+cleanly on the vertical line.
+
+Frontend Changes:
+- frontend/src/features/projects/task-detail-view.tsx
+
+[2026-12-17] Task Detail Page: "Notified N times" Chip Next to Title
+--------------------------------------------------------------------------------
+Summary:
+Moved the "Notified N times" chip directly next to the task title in
+TaskDetailView (always visible, including 0 times) and ensured sending an
+engineer reminder refreshes project tasks so the count updates immediately.
+
+Frontend Changes:
+- frontend/src/components/layout/page-header.tsx (title: ReactNode)
+- frontend/src/features/projects/task-detail-view.tsx
+- frontend/src/features/progress/notify-engineer-dialog.tsx
+
+[2026-12-17] Notify Delay Dialog: Invalidate Project Tasks Cache
+--------------------------------------------------------------------------------
+Summary:
+Added queryClient.invalidateQueries({ queryKey: ["projects"] }) on success in
+NotifyDelayDialog so task notifyCount updates immediately after sending a
+delayed-task email alert.
+
+Frontend Changes:
+- frontend/src/features/projects/notify-delay-dialog.tsx
+
+[2026-12-17] Full-Width Layout on Sidebar Collapse & Inline Reminder Status
+--------------------------------------------------------------------------------
+Summary:
+1. Removed max-w-content and mx-auto from ui.page so pages and tables fill
+   the full available width and expand automatically when the sidebar collapses.
+2. Removed the toast notification from NotifyEngineerDialog and moved the
+   "Reminder sent to N engineer(s)" status inline next to the task title in
+   TaskDetailView.
+
+Frontend Changes:
+- frontend/src/styles/classes.ts
+- frontend/src/features/progress/notify-engineer-dialog.tsx
+- frontend/src/features/projects/task-detail-view.tsx
+
+[2026-12-17] Task Detail Page: Single "Notified N times" Chip Updated Directly
+--------------------------------------------------------------------------------
+Summary:
+Removed the separate "Reminder sent to N engineer" badge and updated the
+existing "Notified N times" chip directly when a reminder is sent.
+
+Frontend Changes:
+- frontend/src/features/projects/task-detail-view.tsx
+
+[2026-12-17] Task Notification History (Backend Storage + Popover UI)
+--------------------------------------------------------------------------------
+Summary:
+Replaced frontend-only notify count tracking with full backend persistence in
+a new task_notification table and added a shadcn/ui Popover on the "Notified N
+times" chip to display the complete notification history.
+
+Backend Changes:
+- backend/src/main/resources/db/migration/V8__task_notification_history.sql
+  * Created task_notification table (id, task_id, kind, sent_by, recipient_count,
+    note, sent_at).
+- backend/src/main/java/com/dam/AdminProjectController.java
+  * Recorded DELAY notifications in task_notification on single/batch delay alerts.
+  * Added GET /api/admin/projects/{id}/tasks/{taskId}/notifications.
+- backend/src/main/java/com/dam/AdminProgressController.java
+  * Recorded REMINDER notifications in task_notification on engineer reminders.
+
+Frontend Changes:
+- frontend/src/components/ui/popover.tsx (added shadcn/ui Popover)
+- frontend/src/lib/api/types.ts & frontend/src/lib/api/endpoints.ts
+- frontend/src/features/projects/task-detail-view.tsx
+  * Removed frontend-only counter fallback; wrapped "Notified N times" chip in
+    Popover showing notification history (type, sender, recipients, timestamp,
+    and note).
+
+[2026-12-17] Formal Email Templates with Recipient Greeting & Task Table
+--------------------------------------------------------------------------------
+Summary:
+Converted all backend HTML email templates from card layouts to clean formal
+emails ("Dear <Name>,", formal message body, and a bordered task summary table).
+
+Backend Changes:
+- backend/src/main/java/com/dam/EmailNotifier.java
+  * Added Recipient(name, email) and passed recipientName to HTML & plain-text
+    emails for progress reports, engineer reminders, and delayed-task alerts.
+- backend/src/main/resources/templates/email/delay-notification.html
+- backend/src/main/resources/templates/email/progress-reminder.html
+- backend/src/main/resources/templates/email/progress-reported.html
+
+[2026-12-17] Email Templates: Replaced Update ID with Pending Since & Reminders Sent
+--------------------------------------------------------------------------------
+Summary:
+Removed Update ID (#updateId) from progress-reminder.html and
+progress-reported.html and added "Pending Since" date and "Reminders Sent"
+count in EmailNotifier.java and both templates.
+
+Backend Changes:
+- backend/src/main/java/com/dam/EmailNotifier.java
+- backend/src/main/resources/templates/email/progress-reminder.html
+- backend/src/main/resources/templates/email/progress-reported.html
+
+[2026-12-17] Email Templates: Restored Warm Terracotta Colors & "N times" Label
+--------------------------------------------------------------------------------
+Summary:
+Restored the warm terracotta/cream color palette (#7A3E1D, #FBF3E8, #EFDFC8,
+#E8A24A) to all 3 formal email templates while keeping the "Dear <Name>,"
+greeting and bordered task table, and formatted Reminders Sent as "N time(s)".
+
+Backend Changes:
+- backend/src/main/resources/templates/email/delay-notification.html
+- backend/src/main/resources/templates/email/progress-reminder.html
+- backend/src/main/resources/templates/email/progress-reported.html

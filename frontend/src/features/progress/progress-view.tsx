@@ -1,19 +1,21 @@
 "use client";
 
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { BellRing, Paperclip } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { BellRing, CheckCircle2, ClipboardCheck, Clock, XCircle } from "lucide-react";
 import { useState } from "react";
-import { toast } from "sonner";
 import { EmptyRow, ErrorRow, LoadingRows } from "@/components/common/data-states";
 import { PageHeader } from "@/components/layout/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { AttachmentAvatarGroup } from "@/features/progress/attachment-avatar-group";
+import { AttachmentPreviewDialog } from "@/features/progress/attachment-preview-dialog";
 import { NotifyEngineerDialog } from "@/features/progress/notify-engineer-dialog";
 import { progressApi, queryKeys } from "@/lib/api/endpoints";
 import type { ProgressEntry, ProgressStatus } from "@/lib/api/types";
-import { errorMessage, formatDateTime } from "@/lib/format";
+import { formatDateTime } from "@/lib/format";
 import { ui } from "@/styles/classes";
 
 const COLUMNS = 7;
@@ -22,39 +24,40 @@ const STATUS_STYLE: Record<ProgressStatus, string> = {
   APPROVED: ui.statusSuccess,
   REJECTED: "bg-destructive/10 text-destructive",
 };
-const FILTERS: { label: string; value: ProgressStatus | undefined }[] = [
-  { label: "All", value: undefined },
-  { label: "Pending", value: "PENDING" },
-  { label: "Approved", value: "APPROVED" },
-  { label: "Rejected", value: "REJECTED" },
-];
 
 /** Admins see every vendor progress request and the engineer's decision; they do not decide, but can nudge engineers. */
 export function ProgressView() {
   const [status, setStatus] = useState<ProgressStatus | undefined>(undefined);
   const entries = useQuery({ queryKey: queryKeys.progress(status), queryFn: () => progressApi.list(status) });
   const [notifying, setNotifying] = useState<ProgressEntry | null>(null);
-  const download = useMutation({
-    mutationFn: ({ entryId, file }: { entryId: number; file: { id: number; fileName: string } }) =>
-      progressApi.download(entryId, file),
-    onError: (failure) => toast.error(errorMessage(failure)),
-  });
+  const [preview, setPreview] = useState<{ entry: ProgressEntry; index: number } | null>(null);
 
   return (
     <div className={ui.page}>
-      <PageHeader title="Progress requests" description="Progress vendors sent to engineers, and what each engineer decided." />
-      <div className="flex gap-2">
-        {FILTERS.map((filter) => (
-          <Button
-            key={filter.label}
-            variant={filter.value === status ? "default" : "outline"}
-            size="sm"
-            onClick={() => setStatus(filter.value)}
-          >
-            {filter.label}
-          </Button>
-        ))}
-      </div>
+      <PageHeader title="Approval History" description="Progress vendors sent to engineers, and what each engineer decided." />
+      <Tabs
+        value={status ?? "ALL"}
+        onValueChange={(value) => setStatus(value === "ALL" ? undefined : (value as ProgressStatus))}
+      >
+        <TabsList variant="line" className="w-full justify-start border-b border-border pb-0">
+          <TabsTrigger value="ALL" className="gap-1.5 px-3 py-2">
+            <ClipboardCheck className={ui.icon} />
+            All
+          </TabsTrigger>
+          <TabsTrigger value="PENDING" className="gap-1.5 px-3 py-2">
+            <Clock className={ui.icon} />
+            Pending
+          </TabsTrigger>
+          <TabsTrigger value="APPROVED" className="gap-1.5 px-3 py-2">
+            <CheckCircle2 className={ui.icon} />
+            Approved
+          </TabsTrigger>
+          <TabsTrigger value="REJECTED" className="gap-1.5 px-3 py-2">
+            <XCircle className={ui.icon} />
+            Rejected
+          </TabsTrigger>
+        </TabsList>
+      </Tabs>
       <Card className={ui.tableCard}>
         <Table>
           <TableHeader>
@@ -71,7 +74,7 @@ export function ProgressView() {
           <TableBody>
             {entries.isPending ? <LoadingRows columns={COLUMNS} /> : null}
             {entries.isError ? <ErrorRow columns={COLUMNS} error={entries.error} /> : null}
-            {entries.data?.length === 0 ? <EmptyRow columns={COLUMNS} message="No progress requests." /> : null}
+            {entries.data?.length === 0 ? <EmptyRow columns={COLUMNS} message="No approval history yet." /> : null}
             {entries.data?.map((entry) => (
               <TableRow key={entry.id}>
                 <TableCell className="font-mono">{entry.wbs}</TableCell>
@@ -98,18 +101,10 @@ export function ProgressView() {
                   ) : null}
                 </TableCell>
                 <TableCell>
-                  {entry.attachments.map((file) => (
-                    <Button
-                      key={file.id}
-                      variant="ghost"
-                      size="sm"
-                      disabled={download.isPending}
-                      onClick={() => download.mutate({ entryId: entry.id, file })}
-                    >
-                      <Paperclip className={ui.icon} />
-                      {file.fileName}
-                    </Button>
-                  ))}
+                  <AttachmentAvatarGroup
+                    entry={entry}
+                    onSelect={(index) => setPreview({ entry, index })}
+                  />
                 </TableCell>
                 <TableCell>
                   <div className={ui.actions}>
@@ -127,6 +122,12 @@ export function ProgressView() {
         </Table>
       </Card>
       <NotifyEngineerDialog key={notifying?.id} entry={notifying} onClose={() => setNotifying(null)} />
+      <AttachmentPreviewDialog
+        key={preview ? `${preview.entry.id}-${preview.index}` : "closed"}
+        entry={preview?.entry ?? null}
+        initialIndex={preview?.index ?? 0}
+        onClose={() => setPreview(null)}
+      />
     </div>
   );
 }

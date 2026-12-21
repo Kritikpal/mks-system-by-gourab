@@ -12,7 +12,7 @@ final class Responses {
     record Task(long id, Long parentId, String wbs, int outlineLevel, String name, boolean isSummary,
             boolean isMilestone, LocalDateTime start, LocalDateTime finish, BigDecimal durationDays,
             BigDecimal qty, String unit, BigDecimal doneQty, BigDecimal percentComplete, LocalDateTime actualStart,
-            LocalDateTime actualFinish) {}
+            LocalDateTime actualFinish, int notifyCount) {}
 
     record Project(long id, String title, LocalDateTime startDate, LocalDateTime finishDate) {}
 
