@@ -9,12 +9,13 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ROUTES } from "@/config/routes";
-import { accountsApi, importsApi, projectsApi, queryKeys } from "@/lib/api/endpoints";
-import { formatCount, formatDateTime } from "@/lib/format";
+import { accountsApi, projectsApi, queryKeys } from "@/lib/api/endpoints";
+import { formatDate } from "@/lib/format";
+import { labelOf, PROJECT_STATUSES } from "@/lib/labels";
 import { useAuth } from "@/providers/auth-provider";
 import { ui } from "@/styles/classes";
 
-const RECENT_IMPORTS = 5;
+const RECENT_PROJECTS = 5;
 const COLUMNS = 4;
 
 interface StatProps {
@@ -47,11 +48,10 @@ export function DashboardView() {
   const projects = useQuery({ queryKey: queryKeys.projects, queryFn: projectsApi.list });
   const vendors = useQuery({ queryKey: queryKeys.accounts("vendors"), queryFn: () => accountsApi.list("vendors") });
   const engineers = useQuery({ queryKey: queryKeys.accounts("engineers"), queryFn: () => accountsApi.list("engineers") });
-  const imports = useQuery({ queryKey: queryKeys.allImports, queryFn: () => importsApi.list() });
 
   return (
     <div className={ui.page}>
-      <PageHeader title={`Welcome${user ? `, ${user.name}` : ""}`} description="An overview of your projects, people and schedule uploads." />
+      <PageHeader title={`Welcome${user ? `, ${user.name}` : ""}`} description="An overview of your projects and people." />
       <div className={ui.statGrid}>
         <StatCard label="Projects" value={projects.data?.length} icon={FolderKanban} href={ROUTES.projects} />
         <StatCard label="Vendors" value={vendors.data?.length} icon={Truck} href={ROUTES.vendors} />
@@ -59,32 +59,32 @@ export function DashboardView() {
       </div>
       <Card>
         <CardHeader>
-          <CardTitle>Recent uploads</CardTitle>
+          <CardTitle>Recent projects</CardTitle>
         </CardHeader>
         <CardContent>
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>File</TableHead>
                 <TableHead>Project</TableHead>
-                <TableHead>Uploaded</TableHead>
-                <TableHead>Tasks added</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead>Finish</TableHead>
+                <TableHead>Tasks</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {imports.isPending ? <LoadingRows columns={COLUMNS} /> : null}
-              {imports.isError ? <ErrorRow columns={COLUMNS} error={imports.error} /> : null}
-              {imports.data?.length === 0 ? <EmptyRow columns={COLUMNS} message="Nothing uploaded yet." /> : null}
-              {imports.data?.slice(0, RECENT_IMPORTS).map((item) => (
-                <TableRow key={item.id}>
-                  <TableCell>{item.fileName}</TableCell>
+              {projects.isPending ? <LoadingRows columns={COLUMNS} /> : null}
+              {projects.isError ? <ErrorRow columns={COLUMNS} error={projects.error} /> : null}
+              {projects.data?.length === 0 ? <EmptyRow columns={COLUMNS} message="No projects yet." /> : null}
+              {projects.data?.slice(-RECENT_PROJECTS).reverse().map((project) => (
+                <TableRow key={project.id}>
                   <TableCell>
-                    <Link href={ROUTES.project(item.projectId)} className={ui.link}>
-                      {item.projectTitle}
+                    <Link href={ROUTES.project(project.id)} className={ui.link}>
+                      {project.title}
                     </Link>
                   </TableCell>
-                  <TableCell className={ui.tableCellMuted}>{formatDateTime(item.uploadedAt)}</TableCell>
-                  <TableCell>{formatCount(item.tasksAdded)}</TableCell>
+                  <TableCell className={ui.tableCellMuted}>{labelOf(PROJECT_STATUSES, project.status)}</TableCell>
+                  <TableCell className={ui.tableCellMuted}>{formatDate(project.finishDate)}</TableCell>
+                  <TableCell>{project.taskCount}</TableCell>
                 </TableRow>
               ))}
             </TableBody>

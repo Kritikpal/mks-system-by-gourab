@@ -2,15 +2,19 @@
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { ROUTES } from "@/config/routes";
+import { DeleteProjectDialog } from "@/features/projects/delete-project-dialog";
 import { projectsApi, queryKeys } from "@/lib/api/endpoints";
-import type { Project } from "@/lib/api/types";
-import { errorMessage, fromDateInput, toDateInput } from "@/lib/format";
+import type { Project, ProjectStatus } from "@/lib/api/types";
+import { errorMessage, formatDate, fromDateInput, toDateInput } from "@/lib/format";
+import { PROJECT_STATUSES } from "@/lib/labels";
 import { ui } from "@/styles/classes";
 
 type Props = {
@@ -32,9 +36,11 @@ export function ProjectFormDialog({ project, open, onOpenChange }: Props) {
 
 function ProjectForm({ project, onDone }: { project?: Project; onDone: () => void }) {
   const queryClient = useQueryClient();
+  const router = useRouter();
+  const [deleting, setDeleting] = useState(false);
   const [title, setTitle] = useState(project?.title ?? "");
   const [startDate, setStartDate] = useState(toDateInput(project?.startDate ?? null));
-  const [finishDate, setFinishDate] = useState(toDateInput(project?.finishDate ?? null));
+  const [status, setStatus] = useState<ProjectStatus>(project?.status ?? "PLANNING");
   const [error, setError] = useState<string | null>(null);
 
   const save = useMutation({
@@ -42,7 +48,7 @@ function ProjectForm({ project, onDone }: { project?: Project; onDone: () => voi
       const input = {
         title: title.trim(),
         startDate: fromDateInput(startDate, project?.startDate ?? null),
-        finishDate: fromDateInput(finishDate, project?.finishDate ?? null),
+        status,
       };
       return project ? projectsApi.update(project.id, input) : projectsApi.create(input);
     },
@@ -57,10 +63,6 @@ function ProjectForm({ project, onDone }: { project?: Project; onDone: () => voi
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError(null);
-    if (finishDate && startDate && finishDate < startDate) {
-      setError("The finish date is before the start date.");
-      return;
-    }
     save.mutate();
   }
 
@@ -70,11 +72,11 @@ function ProjectForm({ project, onDone }: { project?: Project; onDone: () => voi
         <DialogTitle>{project ? "Edit project" : "New project"}</DialogTitle>
         <DialogDescription>
           {project
-            ? "Changes the title and dates. Tasks and assigned people stay as they are."
-            : "Creates an empty project. Upload a schedule file under Imports to add its tasks."}
+            ? "Changes the title, start date and status. Tasks and the team stay as they are."
+            : "Creates an empty project. You add its tasks and team from the project page."}
         </DialogDescription>
       </DialogHeader>
-      <FieldGroup>
+      <FieldGroup className={ui.dialogFields}>
         <Field>
           <FieldLabel htmlFor="project-title">Title</FieldLabel>
           <Input id="project-title" value={title} onChange={(event) => setTitle(event.target.value)} required />
@@ -82,22 +84,65 @@ function ProjectForm({ project, onDone }: { project?: Project; onDone: () => voi
         <Field>
           <FieldLabel htmlFor="project-start">Start date</FieldLabel>
           <Input id="project-start" type="date" value={startDate} onChange={(event) => setStartDate(event.target.value)} />
+          <p className={ui.noteText}>
+            {project ? "Moving the start date does not move the tasks." : "Optional. You can set it later."}
+          </p>
         </Field>
         <Field>
-          <FieldLabel htmlFor="project-finish">Finish date</FieldLabel>
-          <Input id="project-finish" type="date" value={finishDate} onChange={(event) => setFinishDate(event.target.value)} />
+          <FieldLabel htmlFor="project-status">Status</FieldLabel>
+          <select
+            id="project-status"
+            className={ui.nativeSelect}
+            value={status}
+            onChange={(event) => setStatus(event.target.value as ProjectStatus)}
+          >
+            {PROJECT_STATUSES.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
         </Field>
+        {project ? (
+          <dl className={ui.dialogFacts}>
+            <div>
+              <dt className={ui.figureLabel}>Finish date</dt>
+              <dd className={ui.factValue}>{formatDate(project.finishDate)}</dd>
+            </div>
+            <div>
+              <dt className={ui.figureLabel}>Set by</dt>
+              <dd className={ui.factValue}>Latest task finish</dd>
+            </div>
+          </dl>
+        ) : (
+          <p className={ui.noteText}>The finish date is not entered here. It follows the latest task finish.</p>
+        )}
         {error ? <FieldError>{error}</FieldError> : null}
       </FieldGroup>
-      <DialogFooter>
-        <Button type="button" variant="outline" onClick={onDone}>
-          Cancel
-        </Button>
-        <Button type="submit" disabled={save.isPending || !title.trim()}>
-          {save.isPending ? <Loader2 className={ui.iconSpin} /> : null}
-          {project ? "Save changes" : "Create project"}
-        </Button>
+      <DialogFooter className={project ? ui.dialogFooterSplit : undefined}>
+        {project ? (
+          <Button type="button" variant="outline" className={ui.dangerButton} onClick={() => setDeleting(true)}>
+            Delete project
+          </Button>
+        ) : null}
+        <div className={ui.tools}>
+          <Button type="button" variant="outline" onClick={onDone}>
+            Cancel
+          </Button>
+          <Button type="submit" disabled={save.isPending || !title.trim()}>
+            {save.isPending ? <Loader2 className={ui.iconSpin} /> : null}
+            {project ? "Save changes" : "Create project"}
+          </Button>
+        </div>
       </DialogFooter>
+      <DeleteProjectDialog
+        project={deleting && project ? project : null}
+        onClose={() => setDeleting(false)}
+        onDeleted={() => {
+          onDone();
+          router.push(ROUTES.projects);
+        }}
+      />
     </form>
   );
 }

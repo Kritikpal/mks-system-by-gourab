@@ -49,7 +49,7 @@ class AuthApiTest {
     void servesApiDocsWithoutToken() throws Exception {
         mvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
                 .andExpect(jsonPath("$.components.securitySchemes.bearer.scheme").value("bearer"))
-                .andExpect(jsonPath("$.paths['/api/admin/imports'].post").exists())
+                .andExpect(jsonPath("$.paths['/api/admin/projects/{projectId}/tasks'].post").exists())
                 .andExpect(jsonPath("$.components.schemas.Task.properties.percentComplete").exists())
                 .andExpect(content().string(not(containsString("additionalProperties"))));
     }

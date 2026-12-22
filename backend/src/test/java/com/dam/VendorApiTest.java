@@ -67,6 +67,22 @@ class VendorApiTest {
                 .andExpect(status().isOk());
         mvc.perform(get("/api/admin/vendors/" + id).header("Authorization", admin))
                 .andExpect(jsonPath("$.projects.length()").value(1));
+
+        // The list counts projects, waiting reports and the share sent by their due date.
+        Long task = db.queryForObject("INSERT INTO task (project_id, wbs, name, assignee_id) VALUES (?, '1', 't', ?) RETURNING id",
+                Long.class, project, id);
+        String report = """
+                INSERT INTO progress_update (user_id, task_id, percent_complete, recorded_at, received_at, due_date, status)
+                VALUES (?, ?, 10, now(), now() - ?::interval, now() + ?::interval, ?)""";
+        db.update(report, id, task, "1 day", "1 day", "PENDING");
+        db.update(report, id, task, "2 days", "-5 days", "APPROVED");
+        String row = "$[?(@.id == %d)]".formatted(id);
+        mvc.perform(get("/api/admin/vendors").header("Authorization", admin))
+                .andExpect(jsonPath(row + ".projects").value(1))
+                .andExpect(jsonPath(row + ".pending").value(1))
+                .andExpect(jsonPath(row + ".onTimePercent").value(50));
+        db.update("DELETE FROM progress_update WHERE task_id = ?", task);
+        db.update("DELETE FROM task WHERE id = ?", task);
         mvc.perform(json(put("/api/admin/projects/999999/assignments"), "{}").header("Authorization", admin))
                 .andExpect(status().isNotFound());
         mvc.perform(put("/api/admin/vendors/" + id + "/projects/" + project).header("Authorization", admin))

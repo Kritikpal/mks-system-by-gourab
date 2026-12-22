@@ -1,9 +1,12 @@
-import { apiBlob, apiDownload, apiGet, apiSend, apiUpload } from "@/lib/api/client";
+import { apiBlob, apiDownload, apiGet, apiSend } from "@/lib/api/client";
 import type {
-  Account,
   AccountDetail,
   AccountInput,
   AccountKind,
+  AccountSummary,
+  DelayedReportRow,
+  ReportFilter,
+  VendorReportRow,
   Assignments,
   AssignmentsInput,
   CurrentUser,
@@ -15,23 +18,30 @@ import type {
   Project,
   ProjectInput,
   ReminderResult,
-  ScheduleImport,
+  Settings,
+  SettingsInput,
   Task,
+  TaskAssignInput,
+  TaskCreateInput,
   TaskInput,
+  TaskMatch,
   TaskNotification,
+  Team,
 } from "@/lib/api/types";
 
 export const queryKeys = {
   projects: ["projects"] as const,
+  report: (kind: "delayed" | "vendors", filter: ReportFilter) => ["reports", kind, filter] as const,
   project: (id: number) => ["projects", id] as const,
   tasks: (id: number) => ["projects", id, "tasks"] as const,
   taskNotifications: (projectId: number, taskId: number) =>
     ["projects", projectId, "tasks", taskId, "notifications"] as const,
   delayedTasks: (id: number) => ["projects", id, "delayed-tasks"] as const,
   assignments: (id: number) => ["projects", id, "assignments"] as const,
+  team: (id: number) => ["projects", id, "team"] as const,
   accounts: (kind: AccountKind) => ["accounts", kind] as const,
-  imports: (projectId: number) => ["imports", projectId] as const,
-  allImports: ["imports"] as const,
+  settings: ["settings"] as const,
+  taskSearch: (text: string) => ["task-search", text] as const,
   progress: (status?: ProgressStatus, projectId?: number) =>
     ["progress", status ?? "ALL", projectId ?? "ALL"] as const,
 };
@@ -62,26 +72,29 @@ export const projectsApi = {
     apiSend<DelayNotifyResult>("POST", `/api/admin/projects/${projectId}/tasks/${taskId}/notify-delay`, {
       note: note.trim() || null,
     }),
+  createTask: (projectId: number, input: TaskCreateInput) =>
+    apiSend<Task>("POST", `/api/admin/projects/${projectId}/tasks`, input),
   updateTask: (projectId: number, taskId: number, input: TaskInput) =>
     apiSend<Task>("PUT", `/api/admin/projects/${projectId}/tasks/${taskId}`, input),
-  /** Downloads the schedule rebuilt from the database as MS Project XML. */
+  assignTask: (projectId: number, taskId: number, input: TaskAssignInput) =>
+    apiSend<Task>("PUT", `/api/admin/projects/${projectId}/tasks/${taskId}/assignment`, input),
+  /** Deletes the task and its subtasks. A 409 means progress was reported on them; force deletes that too. */
+  deleteTask: (projectId: number, taskId: number, force: boolean) =>
+    apiSend<void>("DELETE", `/api/admin/projects/${projectId}/tasks/${taskId}${force ? "?force=true" : ""}`),
+  moveTask: (projectId: number, taskId: number, parentId: number | null, position: number) =>
+    apiSend<Task>("POST", `/api/admin/projects/${projectId}/tasks/${taskId}/move`, { parentId, position }),
+  indentTask: (projectId: number, taskId: number) =>
+    apiSend<Task>("POST", `/api/admin/projects/${projectId}/tasks/${taskId}/indent`),
+  outdentTask: (projectId: number, taskId: number) =>
+    apiSend<Task>("POST", `/api/admin/projects/${projectId}/tasks/${taskId}/outdent`),
   /** "xml" is the MS Project file, "xlsx" an Excel workbook. */
   exportSchedule: ({ project, format }: { project: Project; format: "xml" | "xlsx" }) =>
     apiDownload(`/api/admin/projects/${project.id}/export?format=${format}`, `${project.title}.${format}`),
+  searchTasks: (text: string) => apiGet<TaskMatch[]>(`/api/admin/tasks/search?q=${encodeURIComponent(text)}`),
   assignments: (id: number) => apiGet<Assignments>(`/api/admin/projects/${id}/assignments`),
+  team: (id: number) => apiGet<Team>(`/api/admin/projects/${id}/team`),
   assign: (id: number, input: AssignmentsInput) =>
     apiSend<Assignments>("PUT", `/api/admin/projects/${id}/assignments`, input),
-};
-
-export const importsApi = {
-  list: (projectId?: number) =>
-    apiGet<ScheduleImport[]>(`/api/admin/imports${projectId === undefined ? "" : `?projectId=${projectId}`}`),
-  upload: (file: File) => {
-    const form = new FormData();
-    form.append("file", file);
-    return apiUpload<ScheduleImport>("/api/admin/imports", form);
-  },
-  download: (item: ScheduleImport) => apiDownload(`/api/admin/imports/${item.id}/file`, item.fileName),
 };
 
 export const progressApi = {
@@ -101,10 +114,36 @@ export const progressApi = {
     apiDownload(`/api/admin/progress/${entryId}/attachments/${file.id}`, file.fileName),
 };
 
+export const settingsApi = {
+  get: () => apiGet<Settings>("/api/admin/settings"),
+  update: (input: SettingsInput) => apiSend<Settings>("PUT", "/api/admin/settings", input),
+};
+
+export type ChatTurn = { role: "user" | "assistant"; text: string };
+
+export const chatApi = {
+  ask: (message: string, history: ChatTurn[]) =>
+    apiSend<{ reply: string }>("POST", "/api/admin/chat", { message, history }),
+};
+
 export const accountsApi = {
-  list: (kind: AccountKind) => apiGet<Account[]>(`/api/admin/${kind}`),
+  list: (kind: AccountKind) => apiGet<AccountSummary[]>(`/api/admin/${kind}`),
   get: (kind: AccountKind, id: number) => apiGet<AccountDetail>(`/api/admin/${kind}/${id}`),
   create: (kind: AccountKind, input: AccountInput) => apiSend<AccountDetail>("POST", `/api/admin/${kind}`, input),
   update: (kind: AccountKind, id: number, input: AccountInput) =>
     apiSend<AccountDetail>("PUT", `/api/admin/${kind}/${id}`, input),
+};
+
+function reportQuery(filter: ReportFilter): string {
+  const params = new URLSearchParams();
+  if (filter.projectId) params.set("projectId", filter.projectId);
+  if (filter.from) params.set("from", filter.from);
+  if (filter.to) params.set("to", filter.to);
+  const text = params.toString();
+  return text ? `?${text}` : "";
+}
+
+export const reportsApi = {
+  delayed: (filter: ReportFilter) => apiGet<DelayedReportRow[]>(`/api/admin/reports/delayed${reportQuery(filter)}`),
+  vendors: (filter: ReportFilter) => apiGet<VendorReportRow[]>(`/api/admin/reports/vendors${reportQuery(filter)}`),
 };

@@ -1,6 +1,7 @@
 package com.dam;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -50,10 +51,26 @@ class AdminTaskApiTest {
 
     private long task(long project, int uniqueId, Long parent, boolean summary, int qty, int done) {
         return insert("""
-                INSERT INTO task (project_id, mpp_unique_id, mpp_id, parent_id, wbs, outline_level, name,
+                INSERT INTO task (project_id, parent_id, wbs, outline_level, name,
                                   is_summary, qty, unit, done_qty, start, finish)
-                VALUES (?, ?, ?, ?, '1', 1, 'old', ?, ?, 'Cum', ?, '2026-01-01', '2026-01-10')""",
-                project, uniqueId, uniqueId, parent, summary, qty, done);
+                VALUES (?, ?, '1', 1, 'old', ?, ?, 'Cum', ?, '2026-01-01', '2026-01-10')""",
+                project, parent, summary, qty, done);
+    }
+
+    @Test
+    void searchFindsTasksOfEveryProjectByPartOfTheName() throws Exception {
+        long project = insert("INSERT INTO project (title) VALUES ('Search project')");
+        long found = insert("INSERT INTO task (project_id, wbs, name) VALUES (?, '9.9', 'Zyx% heading')", project);
+        insert("INSERT INTO task (project_id, wbs, name) VALUES (?, '9.8', 'Zyxw other')", project);
+
+        mvc.perform(get("/api/admin/tasks/search").param("q", " zyx% ").header("Authorization", admin()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].id").value(found))
+                .andExpect(jsonPath("$[0].projectTitle").value("Search project"));
+        mvc.perform(get("/api/admin/tasks/search").param("q", " ").header("Authorization", admin()))
+                .andExpect(jsonPath("$.length()").value(0));
+        mvc.perform(get("/api/admin/tasks/search").param("q", "zyx")).andExpect(status().isUnauthorized());
     }
 
     @Test

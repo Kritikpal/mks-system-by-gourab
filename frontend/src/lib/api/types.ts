@@ -13,18 +13,38 @@ export interface CurrentUser {
   role: Role;
 }
 
+export type ProjectStatus = "PLANNING" | "ACTIVE" | "ON_HOLD" | "COMPLETED";
+/** How far behind its plan a project is. */
+export type ProjectHealth = "DELAYED" | "AT_RISK" | "ON_TRACK" | "NOT_STARTED" | "COMPLETED";
+export type TaskStatus = "NOT_STARTED" | "IN_PROGRESS" | "COMPLETED" | "BLOCKED";
+export type TaskPriority = "LOW" | "NORMAL" | "HIGH";
+
 export interface Project {
   id: number;
   title: string;
+  status: ProjectStatus;
   startDate: string | null;
+  /** The latest task finish; not editable. */
   finishDate: string | null;
   taskCount: number;
+  delayedCount: number;
+  /** Work done so far, and what the dates say should be done by now. Whole percents. */
+  percent: number;
+  plannedPercent: number;
+  /** Null when no task has a quantity. */
+  quantityPercent: number | null;
+  health: ProjectHealth;
+  /** Requests waiting for an engineer. */
+  pendingCount: number;
+  /** Vendors and engineers on the project. */
+  memberCount: number;
+  engineerName: string | null;
 }
 
 export interface ProjectInput {
   title: string;
   startDate: string | null;
-  finishDate: string | null;
+  status: ProjectStatus;
 }
 
 export interface Task {
@@ -33,8 +53,16 @@ export interface Task {
   wbs: string;
   outlineLevel: number;
   name: string;
+  notes: string | null;
   isSummary: boolean;
   isMilestone: boolean;
+  status: TaskStatus;
+  priority: TaskPriority;
+  /** The vendor who does the task. */
+  assigneeId: number | null;
+  assigneeName: string | null;
+  engineerId: number | null;
+  engineerName: string | null;
   start: string | null;
   finish: string | null;
   durationDays: number | null;
@@ -51,6 +79,8 @@ export interface Task {
 
 export interface DelayedTask extends Task {
   delayDays: number;
+  lastReportAt: string | null;
+  lastNoticeAt: string | null;
 }
 
 export interface DelayNotifyResult {
@@ -67,12 +97,30 @@ export interface TaskNotification {
   sentAt: string;
 }
 
+/** Fields shared by creating and editing a task. A summary task only takes name, notes and priority. */
 export interface TaskInput {
   name: string;
+  notes: string | null;
+  milestone: boolean;
   start: string | null;
   finish: string | null;
   qty: number;
   unit: string;
+  priority: TaskPriority;
+  status: TaskStatus;
+}
+
+/** A task's vendor and engineer; null clears either. Both must be on the project's team. */
+export interface TaskAssignInput {
+  vendorId: number | null;
+  engineerId: number | null;
+}
+
+export interface TaskCreateInput extends TaskInput {
+  /** The task to put it under; null for a top-level task. */
+  parentId: number | null;
+  /** 0-based place among its siblings; null for last. */
+  position: number | null;
 }
 
 export interface Account {
@@ -83,7 +131,43 @@ export interface Account {
   active: boolean;
 }
 
+/** A row of the account list. onTimePercent is for vendors only. */
+export interface AccountSummary extends Account {
+  projects: number;
+  pending: number;
+  onTimePercent: number | null;
+}
+
 export type AccountKind = "vendors" | "engineers";
+
+/** Narrows a report: a project id ("" for all) and an ISO date range, either end may be empty. */
+export interface ReportFilter {
+  projectId: string;
+  from: string;
+  to: string;
+}
+
+export interface DelayedReportRow {
+  projectId: number;
+  projectTitle: string;
+  taskId: number;
+  wbs: string;
+  name: string;
+  vendor: string | null;
+  finish: string;
+  percent: number;
+  delayDays: number;
+}
+
+export interface VendorReportRow {
+  id: number;
+  name: string;
+  tasks: number;
+  delayed: number;
+  sent: number;
+  rejected: number;
+  onTimePercent: number | null;
+}
 
 export interface AccountInput {
   name: string;
@@ -101,6 +185,27 @@ export interface AccountDetail extends Account {
 export interface Assignments {
   vendors: Account[];
   engineers: Account[];
+}
+
+/** A project's people with their figures on that project. Decided and on time cover the last 30 days. */
+export interface Team {
+  engineers: EngineerFigures[];
+  vendors: VendorFigures[];
+}
+
+export interface EngineerFigures extends Account {
+  pending: number;
+  oldestPendingAt: string | null;
+  medianDaysToDecide: number | null;
+  decided: number;
+}
+
+export interface VendorFigures extends Account {
+  tasks: number;
+  delayed: number;
+  pending: number;
+  onTimePercent: number | null;
+  lastReportAt: string | null;
 }
 
 export interface AssignmentsInput {
@@ -139,14 +244,30 @@ export interface ReminderResult {
   remindedAt: string;
 }
 
-export interface ScheduleImport {
+/** A task found by the search box. */
+export interface TaskMatch {
   id: number;
+  wbs: string;
+  name: string;
   projectId: number;
   projectTitle: string;
-  fileName: string;
-  fileSha256: string;
-  uploadedAt: string;
-  tasksAdded: number | null;
-  tasksUpdated: number | null;
-  tasksRemoved: number | null;
+}
+
+/** Email and delay alert rules for every project. Saving replaces all of them. */
+export interface SettingsInput {
+  emailEnabled: boolean;
+  delayAfterDays: number;
+  notifyVendor: boolean;
+  notifyEngineers: boolean;
+  notifyAdmins: boolean;
+  repeatEveryDays: number;
+  maxAlertsPerTask: number;
+  /** "09:00", India Standard Time. */
+  sendTime: string;
+}
+
+export interface Settings extends SettingsInput {
+  updatedBy: string | null;
+  /** Null until an admin saves the settings for the first time. */
+  updatedAt: string | null;
 }

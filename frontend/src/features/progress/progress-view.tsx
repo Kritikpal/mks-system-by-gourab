@@ -121,7 +121,7 @@ export function ProgressView() {
           </TableBody>
         </Table>
       </Card>
-      <NotifyEngineerDialog key={notifying?.id} entry={notifying} onClose={() => setNotifying(null)} />
+      <NotifyEngineerDialog key={notifying?.id} entries={notifying ? [notifying] : []} onClose={() => setNotifying(null)} />
       <AttachmentPreviewDialog
         key={preview ? `${preview.entry.id}-${preview.index}` : "closed"}
         entry={preview?.entry ?? null}

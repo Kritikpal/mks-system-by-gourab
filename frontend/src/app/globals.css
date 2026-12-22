@@ -11,10 +11,10 @@
     @apply border-border outline-ring/50;
   }
   body {
-    @apply bg-background text-foreground;
+    @apply bg-background text-sm text-foreground tabular-nums;
+    line-height: 1.45;
   }
   html {
     @apply font-sans;
-    font-size: 14px; /* dense, like the reference design; every rem token scales with it */
   }
 }

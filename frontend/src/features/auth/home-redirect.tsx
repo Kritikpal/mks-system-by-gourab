@@ -14,7 +14,7 @@ export function HomeRedirect() {
 
   useEffect(() => {
     if (!loading) {
-      router.replace(user ? ROUTES.admin : ROUTES.login);
+      router.replace(user ? ROUTES.projects : ROUTES.login);
     }
   }, [loading, user, router]);
 

@@ -90,8 +90,8 @@ class AdminProjectApiTest {
 
         // Deleting a project that has progress history needs force=true.
         long task = db.queryForObject("""
-                INSERT INTO task (project_id, mpp_unique_id, mpp_id, wbs, outline_level, name)
-                VALUES (?, 1, 1, '1', 1, 't') RETURNING id""", Long.class, project);
+                INSERT INTO task (project_id, wbs, outline_level, name)
+                VALUES (?, '1', 1, 't') RETURNING id""", Long.class, project);
         long update = db.queryForObject("""
                 INSERT INTO progress_update (user_id, task_id, percent_complete, recorded_at)
                 VALUES (?, ?, 10, now()) RETURNING id""", Long.class, vendor, task);

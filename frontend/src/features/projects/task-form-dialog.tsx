@@ -1,56 +1,107 @@
 "use client";
 
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { projectsApi, queryKeys } from "@/lib/api/endpoints";
-import type { Task } from "@/lib/api/types";
-import { errorMessage, fromDateInput, toDateInput } from "@/lib/format";
+import type { Task, TaskInput, TaskPriority, TaskStatus } from "@/lib/api/types";
+import { errorMessage, fromDateInput, plural, toDateInput } from "@/lib/format";
+import { TASK_PRIORITIES, TASK_STATUSES } from "@/lib/labels";
 import { ui } from "@/styles/classes";
+
+const MS_PER_DAY = 86_400_000;
+
+/** What the dialog is for: changing a task, or adding one under a parent (null = top level). */
+export type TaskFormTarget = { mode: "edit"; task: Task } | { mode: "create"; parent: Task | null };
 
 type Props = {
   projectId: number;
-  /** The task being edited; the dialog is closed while this is null. */
-  task: Task | null;
+  /** The dialog is closed while this is null. */
+  target: TaskFormTarget | null;
   onClose: () => void;
 };
 
-export function TaskFormDialog({ projectId, task, onClose }: Props) {
+export function TaskFormDialog({ projectId, target, onClose }: Props) {
   return (
-    <Dialog open={task !== null} onOpenChange={(open) => (open ? undefined : onClose())}>
-      <DialogContent className={ui.dialogNarrow}>
-        {task ? <TaskForm projectId={projectId} task={task} onDone={onClose} /> : null}
+    <Dialog open={target !== null} onOpenChange={(open) => (open ? undefined : onClose())}>
+      <DialogContent className={ui.dialogWide}>
+        {target ? <TaskForm projectId={projectId} target={target} onDone={onClose} /> : null}
       </DialogContent>
     </Dialog>
   );
 }
 
-function TaskForm({ projectId, task, onDone }: { projectId: number; task: Task; onDone: () => void }) {
+function TaskForm({ projectId, target, onDone }: { projectId: number; target: TaskFormTarget; onDone: () => void }) {
   const queryClient = useQueryClient();
-  const [name, setName] = useState(task.name);
-  const [start, setStart] = useState(toDateInput(task.start));
-  const [finish, setFinish] = useState(toDateInput(task.finish));
-  const [qty, setQty] = useState(String(task.qty));
-  const [unit, setUnit] = useState(task.unit);
+  const task = target.mode === "edit" ? target.task : null;
+  const summary = task?.isSummary ?? false;
+  // Both are on screen already, so these come from the cache.
+  const project = useQuery({
+    queryKey: queryKeys.project(projectId),
+    queryFn: () => projectsApi.get(projectId),
+  });
+  const tasks = useQuery({
+    queryKey: queryKeys.tasks(projectId),
+    queryFn: () => projectsApi.tasks(projectId),
+  });
+  const [parentId, setParentId] = useState(target.mode === "create" && target.parent ? String(target.parent.id) : "");
+
+  const [name, setName] = useState(task?.name ?? "");
+  const [notes, setNotes] = useState(task?.notes ?? "");
+  const [milestone, setMilestone] = useState(task?.isMilestone ?? false);
+  // A new subtask starts with its parent's dates.
+  const startingDates = task ?? (target.mode === "create" ? target.parent : null);
+  const [start, setStart] = useState(toDateInput(startingDates?.start ?? null));
+  const [finish, setFinish] = useState(toDateInput(startingDates?.finish ?? null));
+  const [qty, setQty] = useState(String(task?.qty ?? 0));
+  const [unit, setUnit] = useState(task?.unit ?? "");
+  const [priority, setPriority] = useState<TaskPriority>(task?.priority ?? "NORMAL");
+  const [status, setStatus] = useState<TaskStatus>(task?.status ?? "NOT_STARTED");
   const [error, setError] = useState<string | null>(null);
 
   const save = useMutation({
-    mutationFn: () =>
-      projectsApi.updateTask(projectId, task.id, {
+    mutationFn: () => {
+      const input: TaskInput = {
         name: name.trim(),
-        start: fromDateInput(start, task.start),
-        finish: fromDateInput(finish, task.finish),
-        qty: Number(qty),
-        unit: unit.trim(),
-      }),
+        notes: notes.trim() || null,
+        milestone,
+        start: fromDateInput(start, task?.start ?? null),
+        finish: milestone ? null : fromDateInput(finish, task?.finish ?? null),
+        qty: milestone ? 0 : Number(qty),
+        unit: milestone ? "" : unit.trim(),
+        priority,
+        status,
+      };
+      return target.mode === "edit"
+        ? projectsApi.updateTask(projectId, target.task.id, input)
+        : projectsApi.createTask(projectId, {
+            ...input,
+            parentId: parentId ? Number(parentId) : null,
+            position: null,
+          });
+    },
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: queryKeys.tasks(projectId) });
-      toast.success("Task updated");
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.tasks(projectId) }),
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.project(projectId),
+        }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.projects }),
+      ]);
+      toast.success(target.mode === "edit" ? "Task updated" : "Task added");
       onDone();
     },
     onError: (failure) => setError(errorMessage(failure)),
@@ -59,7 +110,7 @@ function TaskForm({ projectId, task, onDone }: { projectId: number; task: Task; 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError(null);
-    if (start && finish && finish < start) {
+    if (!milestone && start && finish && finish < start) {
       setError("The finish date is before the start date.");
       return;
     }
@@ -70,41 +121,153 @@ function TaskForm({ projectId, task, onDone }: { projectId: number; task: Task; 
     save.mutate();
   }
 
+  const all = tasks.data ?? [];
+  const parent = all.find((each) => String(each.id) === parentId) ?? null;
+  const siblings = all.filter((each) => each.parentId === (parent?.id ?? null)).length;
+  const newWbs = parent ? `${parent.wbs}.${siblings + 1}` : String(siblings + 1);
+  const days =
+    !milestone && start && finish && finish >= start ? (Date.parse(finish) - Date.parse(start)) / MS_PER_DAY + 1 : null;
+
   return (
     <form onSubmit={handleSubmit} className={ui.formStack}>
       <DialogHeader>
-        <DialogTitle>Edit task {task.wbs}</DialogTitle>
+        <DialogTitle>
+          {task ? `Edit ${milestone ? "milestone" : "task"} ${task.wbs}` : milestone ? "Add milestone" : "Add task"}
+        </DialogTitle>
         <DialogDescription>
-          {task.isSummary
-            ? "Phases can only be renamed; their dates and progress come from their subtasks."
-            : "Changes the task directly. Importing the schedule file again overwrites these changes."}
+          {project.data ? `${project.data.title}. ` : ""}
+          {summary
+            ? "A task with subtasks takes its dates, quantity and progress from them."
+            : "Outline numbers and the project finish date update on their own."}
+          {task || milestone
+            ? ""
+            : " A new task goes to the team's first vendor and engineer; change that with Assign."}
+          {milestone
+            ? " A milestone marks a key date. It has no quantity, vendor or engineer, and does not count towards progress."
+            : ""}
         </DialogDescription>
       </DialogHeader>
-      <FieldGroup>
+      <FieldGroup className={ui.dialogFields}>
         <Field>
           <FieldLabel htmlFor="task-name">Name</FieldLabel>
           <Input id="task-name" value={name} onChange={(event) => setName(event.target.value)} required />
         </Field>
-        {task.isSummary ? null : (
+        {target.mode === "create" ? (
+          <Field>
+            <FieldLabel htmlFor="task-parent">Under</FieldLabel>
+            <select
+              id="task-parent"
+              className={ui.nativeSelect}
+              value={parentId}
+              onChange={(event) => setParentId(event.target.value)}
+            >
+              <option value="">Top level</option>
+              {all
+                .filter((each) => !each.isMilestone)
+                .map((each) => (
+                  <option key={each.id} value={each.id}>
+                    {each.wbs} {each.name}
+                  </option>
+                ))}
+            </select>
+            <p className={ui.noteText}>
+              {parent
+                ? `The new task becomes ${newWbs}, the last subtask of ${parent.name}.`
+                : `The new task becomes ${newWbs}, the last top-level task.`}
+            </p>
+          </Field>
+        ) : null}
+        {summary ? null : (
           <>
-            <Field>
-              <FieldLabel htmlFor="task-start">Start date</FieldLabel>
-              <Input id="task-start" type="date" value={start} onChange={(event) => setStart(event.target.value)} />
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="task-finish">Finish date</FieldLabel>
-              <Input id="task-finish" type="date" value={finish} onChange={(event) => setFinish(event.target.value)} />
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="task-qty">Quantity</FieldLabel>
-              <Input id="task-qty" type="number" min="0" step="any" value={qty} onChange={(event) => setQty(event.target.value)} required />
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="task-unit">Unit</FieldLabel>
-              <Input id="task-unit" value={unit} maxLength={20} onChange={(event) => setUnit(event.target.value)} />
-            </Field>
+            <label className={ui.row}>
+              <input
+                type="checkbox"
+                className={ui.tableCheckbox}
+                checked={milestone}
+                onChange={(event) => setMilestone(event.target.checked)}
+              />
+              Milestone (a single date, no duration)
+            </label>
+            <div className={ui.twoFields}>
+              <Field>
+                <FieldLabel htmlFor="task-start">{milestone ? "Date" : "Start date"}</FieldLabel>
+                <Input id="task-start" type="date" value={start} onChange={(event) => setStart(event.target.value)} />
+              </Field>
+              {milestone ? null : (
+                <Field>
+                  <FieldLabel htmlFor="task-finish">Finish date</FieldLabel>
+                  <Input
+                    id="task-finish"
+                    type="date"
+                    value={finish}
+                    min={start || undefined}
+                    onChange={(event) => setFinish(event.target.value)}
+                  />
+                  {days ? <p className={ui.noteText}>{plural(days, "calendar day")}.</p> : null}
+                </Field>
+              )}
+            </div>
+            {milestone ? null : (
+              <div className={ui.twoFields}>
+                <Field>
+                  <FieldLabel htmlFor="task-qty">Quantity</FieldLabel>
+                  <Input
+                    id="task-qty"
+                    type="number"
+                    min="0"
+                    step="any"
+                    value={qty}
+                    onChange={(event) => setQty(event.target.value)}
+                    required
+                  />
+                  <p className={ui.noteText}>Enter 0 if progress is not measured by quantity.</p>
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="task-unit">Unit</FieldLabel>
+                  <Input id="task-unit" value={unit} maxLength={20} onChange={(event) => setUnit(event.target.value)} />
+                </Field>
+              </div>
+            )}
           </>
         )}
+        <div className={ui.twoFields}>
+          <Field>
+            <FieldLabel htmlFor="task-priority">Priority</FieldLabel>
+            <select
+              id="task-priority"
+              className={ui.nativeSelect}
+              value={priority}
+              onChange={(event) => setPriority(event.target.value as TaskPriority)}
+            >
+              {TASK_PRIORITIES.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </Field>
+          {summary ? null : (
+            <Field>
+              <FieldLabel htmlFor="task-status">Status</FieldLabel>
+              <select
+                id="task-status"
+                className={ui.nativeSelect}
+                value={status}
+                onChange={(event) => setStatus(event.target.value as TaskStatus)}
+              >
+                {TASK_STATUSES.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          )}
+        </div>
+        <Field>
+          <FieldLabel htmlFor="task-notes">Notes</FieldLabel>
+          <Textarea id="task-notes" value={notes} onChange={(event) => setNotes(event.target.value)} maxLength={4000} />
+        </Field>
         {error ? <FieldError>{error}</FieldError> : null}
       </FieldGroup>
       <DialogFooter>
@@ -113,7 +276,7 @@ function TaskForm({ projectId, task, onDone }: { projectId: number; task: Task; 
         </Button>
         <Button type="submit" disabled={save.isPending || !name.trim()}>
           {save.isPending ? <Loader2 className={ui.iconSpin} /> : null}
-          Save changes
+          {task ? "Save changes" : milestone ? "Add milestone" : "Add task"}
         </Button>
       </DialogFooter>
     </form>

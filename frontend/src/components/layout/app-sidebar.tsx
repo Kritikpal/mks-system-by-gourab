@@ -1,60 +1,54 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { Brand } from "@/components/layout/brand";
-import { UserMenu } from "@/components/layout/user-menu";
-import {
-  Sidebar,
-  SidebarContent,
-  SidebarFooter,
-  SidebarGroup,
-  SidebarGroupContent,
-  SidebarGroupLabel,
-  SidebarHeader,
-  SidebarMenu,
-  SidebarMenuButton,
-  SidebarMenuItem,
-} from "@/components/ui/sidebar";
+import { usePathname, useRouter } from "next/navigation";
+import { APP_NAME } from "@/config/env";
 import { ADMIN_NAV, type NavItem } from "@/config/nav";
+import { ROUTES } from "@/config/routes";
+import { useAuth } from "@/providers/auth-provider";
+import { ui } from "@/styles/classes";
 
 function isActive(item: NavItem, pathname: string): boolean {
-  return item.exact ? pathname === item.href : pathname === item.href || pathname.startsWith(`${item.href}/`);
+  return [item.href, ...(item.also ?? [])].some((href) => pathname === href || pathname.startsWith(`${href}/`));
 }
 
 export function AppSidebar() {
   const pathname = usePathname();
+  const router = useRouter();
+  const { user, logout } = useAuth();
+
+  function signOut() {
+    logout();
+    router.replace(ROUTES.login);
+  }
+
   return (
-    <Sidebar variant="inset">
-      <SidebarHeader>
-        <Brand />
-      </SidebarHeader>
-      <SidebarContent>
-        {ADMIN_NAV.map((group) => (
-          <SidebarGroup key={group.label}>
-            <SidebarGroupLabel>{group.label}</SidebarGroupLabel>
-            <SidebarGroupContent>
-              <SidebarMenu>
-                {group.items.map((item) => (
-                  <SidebarMenuItem key={item.href}>
-                    <SidebarMenuButton render={<Link href={item.href} />} isActive={isActive(item, pathname)}>
-                      <item.icon />
-                      <span>{item.label}</span>
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
-                ))}
-              </SidebarMenu>
-            </SidebarGroupContent>
-          </SidebarGroup>
+    <aside className={ui.menu}>
+      <Link href={ROUTES.projects} className={ui.menuBrand}>
+        {APP_NAME}
+      </Link>
+      <nav className={ui.menuList} aria-label="Main navigation">
+        {ADMIN_NAV.map((item) => (
+          <Link
+            key={item.href}
+            href={item.href}
+            className={ui.menuLink}
+            aria-current={isActive(item, pathname) ? "page" : undefined}
+          >
+            <item.icon />
+            {item.label}
+          </Link>
         ))}
-      </SidebarContent>
-      <SidebarFooter>
-        <SidebarMenu>
-          <SidebarMenuItem>
-            <UserMenu />
-          </SidebarMenuItem>
-        </SidebarMenu>
-      </SidebarFooter>
-    </Sidebar>
+      </nav>
+      <div className={ui.menuUser}>
+        <div className="min-w-0">
+          <div className={ui.menuUserName}>{user?.name}</div>
+          <div className={ui.menuUserRole}>Administrator</div>
+        </div>
+        <button type="button" className={ui.menuSignOut} onClick={signOut}>
+          Sign out
+        </button>
+      </div>
+    </aside>
   );
 }

@@ -4,7 +4,7 @@
  */
 
 :root {
-  --radius: 0.5rem;
+  --radius: 0.25rem;
 }
 
 @theme {
@@ -12,49 +12,60 @@
   --spacing-inline: 0.5rem;
   --spacing-stack: 1rem;
   --spacing-card: 1.25rem;
-  --spacing-section: 1.5rem;
+  --spacing-section: 1.25rem;
   --spacing-page: 2rem;
-  --spacing-indent: 1rem;
+  --spacing-indent: 1.25rem;
 
   /* Sizes: size-*, w-*, h-* */
   --spacing-icon: 1rem;
   --spacing-icon-lg: 1.25rem;
   --spacing-logo: 2rem;
   --spacing-avatar: 2rem;
-  --spacing-sidebar: 16rem;
+  --spacing-sidebar: 13.75rem;
   --spacing-search: 16rem;
   --spacing-progress: 6rem;
   --spacing-menu: 14rem;
-  --spacing-timeline-label: 20rem;
-  --spacing-timeline-row: 2.25rem;
   --spacing-skeleton: 12rem;
   --spacing-skeleton-line: 1rem;
+  --spacing-dialog-top: 4.5rem;
 
   /* Widths: max-w-* */
   --container-form: 26rem;
-  --container-dialog: 32rem;
+  --container-dialog: 30rem;
   --container-dialog-wide: 40rem;
-  --container-content: 80rem;
+  --container-dialog-team: 47.5rem;
+  --container-content: 82rem;
 
   /* Typography */
-  --text-title: 1.25rem;
-  --text-title--line-height: 1.75rem;
+  --text-title: 1.625rem;
+  --text-title--line-height: 1.45;
+  --text-title--letter-spacing: -0.01em;
   --text-title--font-weight: 600;
   --text-subtitle: 0.875rem;
-  --text-subtitle--line-height: 1.25rem;
+  --text-subtitle--line-height: 1.45;
+  --text-label: 0.8125rem;
+  --text-label--line-height: 1.25;
+  --text-label--font-weight: 600;
+  --text-dialog-title: 1.125rem;
+  --text-dialog-title--line-height: 1.35;
+  --text-dialog-title--font-weight: 600;
+  --text-big: 2.25rem;
+  --text-big--line-height: 1.1;
+  --text-big--letter-spacing: -0.02em;
+  --text-big--font-weight: 600;
   --text-stat: 1.75rem;
   --text-stat--line-height: 2.25rem;
   --text-stat--font-weight: 600;
 }
 
 @theme inline {
-  --font-sans: var(--font-geist-sans);
+  --font-sans: var(--font-plex-sans);
   --font-mono: var(--font-geist-mono);
-  --font-heading: var(--font-geist-sans);
+  --font-heading: var(--font-plex-sans);
   --radius-sm: calc(var(--radius) * 0.6);
-  --radius-md: calc(var(--radius) * 0.8);
+  --radius-md: var(--radius);
   --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-xl: calc(var(--radius) * 1.5);
   --radius-2xl: calc(var(--radius) * 1.8);
   --radius-3xl: calc(var(--radius) * 2.2);
   --radius-4xl: calc(var(--radius) * 2.6);

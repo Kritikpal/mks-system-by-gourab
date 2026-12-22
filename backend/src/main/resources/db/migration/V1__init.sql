@@ -1,139 +1,116 @@
--- Generated from Daya_schema.xlsx
+-- Native project management schema. Tasks are created and edited in the app (no .mpp import).
+
 CREATE TABLE project (
-    id bigint GENERATED ALWAYS AS IDENTITY NOT NULL,
-    guid uuid,
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     title text NOT NULL,
-    subject text,
-    company text,
-    author text,
-    last_author text,
-    creation_date timestamp without time zone,
-    last_saved timestamp without time zone,
-    revision integer,
-    currency_code text,
+    status text NOT NULL DEFAULT 'PLANNING'
+        CHECK (status IN ('PLANNING', 'ACTIVE', 'ON_HOLD', 'COMPLETED')),
+    -- Typed in by an admin.
     start_date timestamp without time zone,
+    -- Derived: the latest task finish. Maintained by TaskTree.refresh, never edited directly.
     finish_date timestamp without time zone,
-    actual_start timestamp without time zone,
-    duration_days numeric(12,4),
-    default_calendar_unique_id integer,
-    mpp_raw jsonb NOT NULL DEFAULT '{}',
-    created_at timestamp with time zone NOT NULL DEFAULT now(),
-    PRIMARY KEY (id)
+    created_at timestamp with time zone NOT NULL DEFAULT now()
 );
 
 CREATE TABLE app_user (
-    id bigint GENERATED ALWAYS AS IDENTITY NOT NULL,
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     name text NOT NULL,
     phone text UNIQUE,
     email text UNIQUE,
     password_hash text NOT NULL,
-    role text NOT NULL,
+    role text NOT NULL CHECK (role IN ('ADMIN', 'VENDOR', 'ENGINEER')),
     is_active boolean NOT NULL DEFAULT true,
     created_at timestamp with time zone NOT NULL DEFAULT now(),
-    PRIMARY KEY (id),
-    CHECK (phone IS NOT NULL OR email IS NOT NULL),
-    CHECK (role IN ('ADMIN', 'VENDOR'))
-);
-
-CREATE TABLE schedule_import (
-    id bigint GENERATED ALWAYS AS IDENTITY NOT NULL,
-    project_id bigint NOT NULL,
-    file_name text NOT NULL,
-    file_sha256 text NOT NULL,
-    file_bytes bytea,
-    uploaded_at timestamp with time zone NOT NULL DEFAULT now(),
-    tasks_added integer,
-    tasks_updated integer,
-    tasks_removed integer,
-    progress_overwritten integer,
-    PRIMARY KEY (id)
-);
-
-CREATE TABLE task (
-    id bigint GENERATED ALWAYS AS IDENTITY NOT NULL,
-    project_id bigint NOT NULL,
-    mpp_unique_id integer NOT NULL,
-    guid uuid,
-    mpp_id integer NOT NULL,
-    parent_id bigint,
-    wbs text NOT NULL,
-    outline_number text,
-    outline_level integer NOT NULL,
-    name text NOT NULL,
-    notes text,
-    is_summary boolean NOT NULL DEFAULT false,
-    is_milestone boolean NOT NULL DEFAULT false,
-    is_critical boolean NOT NULL DEFAULT false,
-    is_active boolean NOT NULL DEFAULT true,
-    task_type text,
-    task_mode text,
-    constraint_type text,
-    constraint_date timestamp without time zone,
-    priority integer,
-    calendar_unique_id integer,
-    created_in_mpp timestamp without time zone,
-    start timestamp without time zone,
-    finish timestamp without time zone,
-    duration_days numeric(12,4),
-    scheduled_start timestamp without time zone,
-    scheduled_finish timestamp without time zone,
-    scheduled_duration_days numeric(12,4),
-    early_start timestamp without time zone,
-    early_finish timestamp without time zone,
-    late_start timestamp without time zone,
-    late_finish timestamp without time zone,
-    total_slack_days numeric(12,4),
-    free_slack_days numeric(12,4),
-    start_slack_days numeric(12,4),
-    finish_slack_days numeric(12,4),
-    baseline_start timestamp without time zone,
-    baseline_finish timestamp without time zone,
-    baseline_duration_days numeric(12,4),
-    percent_complete numeric(5,2) NOT NULL DEFAULT 0,
-    actual_start timestamp without time zone,
-    actual_finish timestamp without time zone,
-    activity_percent_complete numeric(5,2),
-    percent_work_complete numeric(5,2),
-    actual_duration_days numeric(12,4),
-    remaining_duration_days numeric(12,4),
-    complete_through timestamp without time zone,
-    resume timestamp without time zone,
-    stop timestamp without time zone,
-    work_splits jsonb,
-    progress_source text NOT NULL DEFAULT 'MPP',
-    progress_updated_at timestamp with time zone,
-    last_import_id bigint,
-    removed_in_import_id bigint,
-    mpp_raw jsonb NOT NULL DEFAULT '{}',
-    PRIMARY KEY (id),
-    UNIQUE (project_id, mpp_unique_id)
+    CHECK (phone IS NOT NULL OR email IS NOT NULL)
 );
 
 CREATE TABLE user_project (
-    user_id bigint NOT NULL,
-    project_id bigint NOT NULL,
+    user_id bigint NOT NULL REFERENCES app_user (id),
+    project_id bigint NOT NULL REFERENCES project (id),
     PRIMARY KEY (user_id, project_id)
 );
 
+CREATE TABLE task (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    project_id bigint NOT NULL REFERENCES project (id),
+    parent_id bigint REFERENCES task (id) ON DELETE CASCADE,
+    -- Order among siblings (0-based). The only thing typed in; the three columns below follow from it.
+    position integer NOT NULL DEFAULT 0 CHECK (position >= 0),
+    -- Derived by TaskTree.refresh: depth-first order in the project, outline code ("1.2.3"), depth (1 = top).
+    seq integer NOT NULL DEFAULT 0,
+    wbs text NOT NULL DEFAULT '',
+    outline_level integer NOT NULL DEFAULT 1,
+    name text NOT NULL,
+    notes text,
+    -- Derived: a task with children. Its dates and progress are rolled up from them.
+    is_summary boolean NOT NULL DEFAULT false,
+    is_milestone boolean NOT NULL DEFAULT false,
+    status text NOT NULL DEFAULT 'NOT_STARTED'
+        CHECK (status IN ('NOT_STARTED', 'IN_PROGRESS', 'COMPLETED', 'BLOCKED')),
+    priority text NOT NULL DEFAULT 'NORMAL' CHECK (priority IN ('LOW', 'NORMAL', 'HIGH')),
+    assignee_id bigint REFERENCES app_user (id) ON DELETE SET NULL,
+    start timestamp without time zone,
+    finish timestamp without time zone,
+    duration_days numeric(12,4),
+    -- Progress is entered as done quantity; the percent is calculated from it (done_qty / qty).
+    qty numeric(14,3) NOT NULL DEFAULT 0 CHECK (qty >= 0),
+    unit text NOT NULL DEFAULT '',
+    done_qty numeric(14,3) NOT NULL DEFAULT 0 CHECK (done_qty >= 0),
+    percent_complete numeric(5,2) NOT NULL DEFAULT 0,
+    actual_start timestamp without time zone,
+    actual_finish timestamp without time zone,
+    progress_source text NOT NULL DEFAULT 'MANUAL',
+    progress_updated_at timestamp with time zone,
+    -- How many times admins sent an email notification for this task.
+    notify_count integer NOT NULL DEFAULT 0,
+    created_at timestamp with time zone NOT NULL DEFAULT now(),
+    CHECK (NOT (is_milestone AND is_summary))
+);
+CREATE INDEX task_project_seq_idx ON task (project_id, seq);
+CREATE INDEX task_parent_idx ON task (parent_id);
+
+-- Progress entered by a vendor is PENDING until an engineer approves it; only then does it change the task.
 CREATE TABLE progress_update (
-    id bigint GENERATED ALWAYS AS IDENTITY NOT NULL,
-    user_id bigint NOT NULL,
-    task_id bigint NOT NULL,
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    user_id bigint NOT NULL REFERENCES app_user (id),
+    task_id bigint NOT NULL REFERENCES task (id),
     percent_complete numeric(5,2) NOT NULL,
+    done_qty numeric(14,3),
     actual_start timestamp without time zone,
     actual_finish timestamp without time zone,
     remark text,
     recorded_at timestamp with time zone NOT NULL,
     received_at timestamp with time zone NOT NULL DEFAULT now(),
-    PRIMARY KEY (id)
+    status text NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'APPROVED', 'REJECTED')),
+    reviewed_by bigint REFERENCES app_user (id),
+    reviewed_at timestamp with time zone,
+    review_remark text,
+    -- false when an approved update was older than one already applied, so it is kept in history only.
+    applied boolean NOT NULL DEFAULT false,
+    -- When an admin last nudged the engineers about this (still pending) update.
+    last_reminded_at timestamp with time zone
 );
+CREATE INDEX progress_update_task_idx ON progress_update (task_id);
 
-ALTER TABLE schedule_import ADD FOREIGN KEY (project_id) REFERENCES project (id);
-ALTER TABLE task ADD FOREIGN KEY (project_id) REFERENCES project (id);
-ALTER TABLE task ADD FOREIGN KEY (parent_id) REFERENCES task (id);
-ALTER TABLE task ADD FOREIGN KEY (last_import_id) REFERENCES schedule_import (id);
-ALTER TABLE task ADD FOREIGN KEY (removed_in_import_id) REFERENCES schedule_import (id);
-ALTER TABLE user_project ADD FOREIGN KEY (user_id) REFERENCES app_user (id);
-ALTER TABLE user_project ADD FOREIGN KEY (project_id) REFERENCES project (id);
-ALTER TABLE progress_update ADD FOREIGN KEY (user_id) REFERENCES app_user (id);
-ALTER TABLE progress_update ADD FOREIGN KEY (task_id) REFERENCES task (id);
+CREATE TABLE progress_attachment (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    progress_update_id bigint NOT NULL REFERENCES progress_update (id),
+    file_name text NOT NULL,
+    content_type text,
+    size bigint NOT NULL,
+    file_bytes bytea NOT NULL,
+    created_at timestamp with time zone NOT NULL DEFAULT now()
+);
+CREATE INDEX progress_attachment_update_idx ON progress_attachment (progress_update_id);
+
+-- History of email notifications sent for each task (delay alerts and engineer reminders).
+CREATE TABLE task_notification (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    task_id bigint NOT NULL REFERENCES task (id) ON DELETE CASCADE,
+    kind text NOT NULL,
+    sent_by text NOT NULL,
+    recipient_count integer NOT NULL DEFAULT 0,
+    note text,
+    sent_at timestamp with time zone NOT NULL DEFAULT now()
+);
+CREATE INDEX idx_task_notification_task ON task_notification (task_id, sent_at DESC);

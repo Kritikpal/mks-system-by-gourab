@@ -3,12 +3,12 @@ export const ROUTES = {
   login: "/login",
   admin: "/admin",
   projects: "/admin/projects",
-  project: (id: number | string): string => `/admin/projects/${id}`,
+  project: (id: number | string, tab?: string): string => `/admin/projects/${id}${tab ? `?tab=${tab}` : ""}`,
   projectTask: (projectId: number | string, taskId: number | string): string =>
     `/admin/projects/${projectId}/tasks/${taskId}`,
   progress: "/admin/progress",
   reports: "/admin/reports",
-  configuration: "/admin/configuration",
+  settings: "/admin/settings",
   vendors: "/admin/vendors",
   engineers: "/admin/engineers",
 } as const;

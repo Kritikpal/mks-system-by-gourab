@@ -1,163 +1,207 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { Mail } from "lucide-react";
-import { useMemo, useState } from "react";
+import Link from "next/link";
+import { useState } from "react";
+import { ColumnHeaders, type Column } from "@/components/common/column-headers";
 import { EmptyRow, ErrorRow, LoadingRows } from "@/components/common/data-states";
-import { SearchInput } from "@/components/common/search-input";
-import { Badge } from "@/components/ui/badge";
+import { FilterMenu } from "@/components/common/filter-menu";
+import { PlanBar } from "@/components/common/plan-bar";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Progress } from "@/components/ui/progress";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Table, TableBody, TableCell, TableRow } from "@/components/ui/table";
+import { ROUTES } from "@/config/routes";
 import { NotifyDelayDialog } from "@/features/projects/notify-delay-dialog";
 import { projectsApi, queryKeys } from "@/lib/api/endpoints";
-import { formatDate } from "@/lib/format";
+import type { DelayedTask, Project } from "@/lib/api/types";
+import { downloadCsv } from "@/lib/csv";
+import { formatDate, formatDayMonth, plural } from "@/lib/format";
+import { ALL_VENDORS, vendorOptions } from "@/lib/labels";
+import { useSelection } from "@/lib/use-selection";
 import { ui } from "@/styles/classes";
 
-const COLUMNS = 6;
+const COLUMNS: Column[] = [
+  { label: "WBS", width: "6%" },
+  { label: "Task", width: "24%" },
+  { label: "Assigned to", width: "17%" },
+  { label: "Planned finish", width: "10%" },
+  { label: "Delay", width: "8%", numeric: true },
+  { label: "Progress", width: "15%" },
+  { label: "Last report", width: "8%" },
+  { label: "Delay notice", width: "8%" },
+];
+const COLUMN_COUNT = COLUMNS.length + 1;
 
-export function DelayedTasksTable({ projectId, projectTitle }: { projectId: number; projectTitle: string }) {
+/** "9 tasks and 2 milestones". */
+function describe(tasks: DelayedTask[]): string {
+  const milestones = tasks.filter((task) => task.isMilestone).length;
+  const work = plural(tasks.length - milestones, "task");
+  return milestones > 0 ? `${work} and ${plural(milestones, "milestone")}` : work;
+}
+
+/** What to know before sending a notice for these tasks. */
+function noticeNote(tasks: DelayedTask[]): string {
+  const sent = tasks.filter((task) => task.lastNoticeAt).length;
+  return sent === 0
+    ? "No delay notice has been sent for these tasks."
+    : `A delay notice was already sent for ${sent} of them.`;
+}
+
+function exportRows(project: Project, tasks: DelayedTask[]) {
+  downloadCsv(`${project.title} delayed tasks.csv`, [
+    ["WBS", "Task", "Assigned to", "Planned finish", "Days late", "Progress %", "Last report", "Delay notice"],
+    ...tasks.map((task) => [
+      task.wbs,
+      task.name,
+      task.assigneeName,
+      formatDate(task.finish),
+      task.delayDays,
+      Math.round(task.percentComplete),
+      task.lastReportAt && formatDate(task.lastReportAt),
+      task.lastNoticeAt && formatDate(task.lastNoticeAt),
+    ]),
+  ]);
+}
+
+export function DelayedTasksTable({ project }: { project: Project }) {
   const delayed = useQuery({
-    queryKey: queryKeys.delayedTasks(projectId),
-    queryFn: () => projectsApi.delayedTasks(projectId),
+    queryKey: queryKeys.delayedTasks(project.id),
+    queryFn: () => projectsApi.delayedTasks(project.id),
   });
-  const [search, setSearch] = useState("");
-  const [selectedIds, setSelectedIds] = useState<ReadonlySet<number>>(new Set());
-  const [dialogOpen, setDialogOpen] = useState(false);
+  const [vendor, setVendor] = useState(ALL_VENDORS);
+  const [notifying, setNotifying] = useState(false);
 
-  const allItems = delayed.data ?? [];
-  const query = search.trim().toLowerCase();
-  const items = useMemo(() => {
-    if (!query) return allItems;
-    return allItems.filter(
-      (task) => task.wbs.toLowerCase().includes(query) || task.name.toLowerCase().includes(query),
-    );
-  }, [allItems, query]);
-  const selectedTasks = useMemo(() => allItems.filter((task) => selectedIds.has(task.id)), [allItems, selectedIds]);
-  const allSelected = items.length > 0 && items.every((task) => selectedIds.has(task.id));
-  const someSelected = items.some((task) => selectedIds.has(task.id)) && !allSelected;
-
-  function toggleOne(id: number, checked: boolean) {
-    setSelectedIds((current) => {
-      const next = new Set(current);
-      if (checked) {
-        next.add(id);
-      } else {
-        next.delete(id);
-      }
-      return next;
-    });
-  }
-
-  function toggleAll(checked: boolean) {
-    setSelectedIds((current) => {
-      const next = new Set(current);
-      for (const task of items) {
-        if (checked) {
-          next.add(task.id);
-        } else {
-          next.delete(task.id);
-        }
-      }
-      return next;
-    });
-  }
+  const all = delayed.data ?? [];
+  const shown = all
+    .filter((task) => vendor === ALL_VENDORS || task.assigneeName === vendor)
+    .sort((a, b) => b.delayDays - a.delayDays);
+  // Milestones have no vendor to write to.
+  const selectable = shown.filter((task) => !task.isMilestone);
+  const selection = useSelection(selectable.map((task) => task.id));
+  const selected = selectable.filter((task) => selection.has(task.id));
 
   return (
     <>
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3">
-        <SearchInput
-          value={search}
-          onChange={setSearch}
-          placeholder="Search delayed tasks by WBS or name..."
-          className="max-w-sm"
-        />
-        <div className="flex items-center gap-3">
-          <span className={ui.mutedSmall}>
-            {selectedTasks.length > 0
-              ? `${selectedTasks.length} of ${allItems.length} selected`
-              : `${items.length} delayed ${items.length === 1 ? "task" : "tasks"}`}
-          </span>
-          <Button
-            size="sm"
-            disabled={selectedTasks.length === 0}
-            onClick={() => setDialogOpen(true)}
-          >
-            <Mail className={ui.icon} />
-            {selectedTasks.length > 0 ? `Notify (${selectedTasks.length})` : "Notify"}
+      <div className={ui.panelBar}>
+        <p className={ui.muted}>
+          Tasks past their planned finish and not yet complete.{" "}
+          {all.length > 0 ? (
+            <>
+              <span className={ui.strongDark}>{describe(all)}</span>, longest slip{" "}
+              {plural(Math.max(...all.map((task) => task.delayDays)), "day")}.
+            </>
+          ) : null}
+        </p>
+        <div className={ui.tools}>
+          <FilterMenu
+            text={`Vendor: ${vendor === ALL_VENDORS ? "all" : vendor}`}
+            value={vendor}
+            options={vendorOptions(all.map((task) => task.assigneeName))}
+            onChange={setVendor}
+          />
+          <Button variant="outline" disabled={shown.length === 0} onClick={() => exportRows(project, shown)}>
+            Export
           </Button>
         </div>
       </div>
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead className="w-10">
-              <Checkbox
-                aria-label="Select all delayed tasks"
-                checked={allSelected}
-                indeterminate={someSelected}
-                disabled={items.length === 0}
-                onCheckedChange={(checked) => toggleAll(checked === true)}
-              />
-            </TableHead>
-            <TableHead>WBS</TableHead>
-            <TableHead>Task</TableHead>
-            <TableHead>Planned finish</TableHead>
-            <TableHead>Delay</TableHead>
-            <TableHead>Progress</TableHead>
-          </TableRow>
-        </TableHeader>
+      {selected.length > 0 ? (
+        <div className={ui.panelBarTinted}>
+          <span>
+            <span className={ui.strongDark}>{selected.length} selected</span>{" "}
+            <span className={ui.muted}>{noticeNote(selected)}</span>
+          </span>
+          <Button size="sm" onClick={() => setNotifying(true)}>
+            Notify vendors of delay
+          </Button>
+        </div>
+      ) : null}
+      <Table className={ui.listTable}>
+        <ColumnHeaders
+          columns={[
+            {
+              width: "4%",
+              label: (
+                <input
+                  type="checkbox"
+                  className={ui.tableCheckbox}
+                  aria-label="Select all delayed tasks"
+                  checked={selection.all}
+                  onChange={(event) => selection.toggleAll(event.target.checked)}
+                />
+              ),
+            },
+            ...COLUMNS,
+          ]}
+        />
         <TableBody>
-          {delayed.isPending ? <LoadingRows columns={COLUMNS} /> : null}
-          {delayed.isError ? <ErrorRow columns={COLUMNS} error={delayed.error} /> : null}
-          {delayed.data?.length === 0 ? (
-            <EmptyRow columns={COLUMNS} message="No delayed tasks in this project." />
-          ) : query && items.length === 0 ? (
-            <EmptyRow columns={COLUMNS} message={`No delayed tasks matching "${search.trim()}".`} />
+          {delayed.isPending ? <LoadingRows columns={COLUMN_COUNT} /> : null}
+          {delayed.isError ? <ErrorRow columns={COLUMN_COUNT} error={delayed.error} /> : null}
+          {delayed.data && shown.length === 0 ? (
+            <EmptyRow
+              columns={COLUMN_COUNT}
+              message={all.length === 0 ? "No delayed tasks in this project." : "No delayed tasks for this vendor."}
+            />
           ) : null}
-          {items.map((task) => {
-            const checked = selectedIds.has(task.id);
-            return (
-              <TableRow key={task.id} data-state={checked ? "selected" : undefined}>
-                <TableCell>
-                  <Checkbox
+          {shown.map((task) => (
+            <TableRow key={task.id}>
+              <TableCell>
+                {task.isMilestone ? null : (
+                  <input
+                    type="checkbox"
+                    className={ui.tableCheckbox}
                     aria-label={`Select ${task.name}`}
-                    checked={checked}
-                    onCheckedChange={(next) => toggleOne(task.id, next === true)}
+                    checked={selection.has(task.id)}
+                    onChange={() => selection.toggle(task.id)}
                   />
-                </TableCell>
-                <TableCell className={ui.tableCellMuted}>{task.wbs}</TableCell>
-                <TableCell>{task.name}</TableCell>
-                <TableCell className={ui.tableCellMuted}>{formatDate(task.finish)}</TableCell>
-                <TableCell>
-                  <Badge variant="destructive">
-                    {task.delayDays} {task.delayDays === 1 ? "day" : "days"}
-                  </Badge>
-                </TableCell>
-                <TableCell>
-                  <div className={ui.row}>
-                    <Progress value={task.percentComplete} className={ui.progressBar} />
-                    <span className={ui.mutedSmall}>{Math.round(task.percentComplete)}%</span>
+                )}
+              </TableCell>
+              <TableCell className={ui.mutedCell}>{task.wbs}</TableCell>
+              <th scope="row" className={ui.rowHeader}>
+                <Link href={ROUTES.projectTask(project.id, task.id)} className={ui.link}>
+                  {task.name}
+                </Link>
+              </th>
+              <TableCell className={task.isMilestone ? ui.mutedCell : undefined}>
+                {task.isMilestone ? "Milestone" : task.assigneeName}
+              </TableCell>
+              <TableCell>{formatDayMonth(task.finish)}</TableCell>
+              <TableCell className={ui.badNumber}>{plural(task.delayDays, "day")}</TableCell>
+              <TableCell>
+                {task.isMilestone ? null : (
+                  <div className={ui.planCell}>
+                    <PlanBar percent={task.percentComplete} />
+                    <span className={ui.planText}>{Math.round(task.percentComplete)}%</span>
                   </div>
-                </TableCell>
-              </TableRow>
-            );
-          })}
+                )}
+              </TableCell>
+              <TableCell>{formatDayMonth(task.lastReportAt)}</TableCell>
+              <TableCell>
+                <Notice task={task} />
+              </TableCell>
+            </TableRow>
+          ))}
         </TableBody>
       </Table>
+      <p className={ui.tableNote}>
+        {shown.length === all.length ? `Showing all ${all.length}` : `Showing ${shown.length} of ${all.length}`}, longest
+        delay first. Milestones have no vendor, so no notice can be sent for them.
+      </p>
       <NotifyDelayDialog
-        projectId={projectId}
-        projectTitle={projectTitle}
-        tasks={selectedTasks}
-        open={dialogOpen}
+        projectId={project.id}
+        projectTitle={project.title}
+        tasks={selected}
+        open={notifying}
         onClose={(sent) => {
-          setDialogOpen(false);
-          if (sent) {
-            setSelectedIds(new Set());
-          }
+          setNotifying(false);
+          if (sent) selection.clear();
         }}
       />
     </>
   );
+}
+
+function Notice({ task }: { task: DelayedTask }) {
+  if (task.lastNoticeAt) {
+    return `Sent ${formatDayMonth(task.lastNoticeAt)}`;
+  }
+  return task.isMilestone ? null : <span className={`${ui.chip} ${ui.chipGrey}`}>Not sent</span>;
 }

@@ -1,14 +1,30 @@
-const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
-const dateTimeFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+const DATE_PARTS = { day: "2-digit", month: "short", year: "numeric" } as const;
+const dateFormat = new Intl.DateTimeFormat("en-GB", DATE_PARTS);
+const dayMonthFormat = new Intl.DateTimeFormat("en-GB", { day: "2-digit", month: "short" });
+const dateTimeFormat = new Intl.DateTimeFormat("en-GB", { ...DATE_PARTS, hour: "2-digit", minute: "2-digit" });
+
+/** "03 Jun 2026". British English shortens September to "Sept"; the design uses three letters for every month. */
+function format(formatter: Intl.DateTimeFormat, value: string): string {
+  return formatter.format(new Date(value)).replace("Sept", "Sep");
+}
 
 export const EMPTY_VALUE = "—";
 
 export function formatDate(value: string | null): string {
-  return value ? dateFormat.format(new Date(value)) : EMPTY_VALUE;
+  return value ? format(dateFormat, value) : EMPTY_VALUE;
+}
+
+/** "28 Nov", for lists where the year is clear; empty when there is no date. */
+export function formatDayMonth(value: string | null): string {
+  return value ? format(dayMonthFormat, value) : "";
+}
+
+export function plural(count: number, one: string, many = `${one}s`): string {
+  return `${count.toLocaleString()} ${count === 1 ? one : many}`;
 }
 
 export function formatDateTime(value: string | null): string {
-  return value ? dateTimeFormat.format(new Date(value)) : EMPTY_VALUE;
+  return value ? format(dateTimeFormat, value) : EMPTY_VALUE;
 }
 
 export function formatCount(value: number | null): string {

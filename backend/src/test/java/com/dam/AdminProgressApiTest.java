@@ -22,6 +22,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
+import com.dam.notification.EmailNotifier;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -55,8 +56,8 @@ class AdminProgressApiTest {
         long vendor = insert("INSERT INTO app_user (name, email, password_hash, role) VALUES ('v', ?, 'x', 'VENDOR')",
                 UUID.randomUUID() + "@example.com");
         long task = insert("""
-                INSERT INTO task (project_id, mpp_unique_id, mpp_id, wbs, outline_level, name, qty, unit)
-                VALUES (?, 1, 1, '1', 1, 't', 100, 'Cum')""", project);
+                INSERT INTO task (project_id, wbs, outline_level, name, qty, unit)
+                VALUES (?, '1', 1, 't', 100, 'Cum')""", project);
         return insert("""
                 INSERT INTO progress_update (user_id, task_id, done_qty, percent_complete, status, recorded_at)
                 VALUES (?, ?, 10, 10, ?, now())""", vendor, task, status);

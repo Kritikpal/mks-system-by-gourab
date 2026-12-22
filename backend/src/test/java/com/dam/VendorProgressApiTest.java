@@ -10,6 +10,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
+import java.util.Arrays;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -17,6 +19,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
+import com.dam.notification.EmailNotifier;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -66,10 +69,43 @@ class VendorProgressApiTest {
         return db.queryForObject(sql + " RETURNING id", Long.class, args);
     }
 
+    /** Assigned to the project's first vendor, if it has one. */
     private long task(long project, int uniqueId, boolean summary) {
         return insert("""
-                INSERT INTO task (project_id, mpp_unique_id, mpp_id, wbs, outline_level, name, is_summary, qty, unit)
-                VALUES (?, ?, ?, '1', 1, 'task', ?, 100, 'Cum')""", project, uniqueId, uniqueId, summary);
+                INSERT INTO task (project_id, wbs, outline_level, name, is_summary, qty, unit, assignee_id)
+                VALUES (?, '1', 1, 'task', ?, 100, 'Cum', (SELECT min(up.user_id) FROM user_project up
+                    JOIN app_user u ON u.id = up.user_id WHERE up.project_id = ? AND u.role = 'VENDOR'))""",
+                project, summary, project);
+    }
+
+    @Test
+    void onlyTheTasksOwnEngineerReviewsItWhenOneIsAssigned() throws Exception {
+        String password = UUID.randomUUID().toString();
+        String vendorEmail = UUID.randomUUID() + "@example.com";
+        String ownEmail = UUID.randomUUID() + "@example.com";
+        String otherEmail = UUID.randomUUID() + "@example.com";
+        long vendor = user("VENDOR", vendorEmail, password);
+        long own = user("ENGINEER", ownEmail, password);
+        long other = user("ENGINEER", otherEmail, password);
+        long project = insert("INSERT INTO project (title) VALUES ('p')");
+        for (long member : new long[] {vendor, own, other}) {
+            db.update("INSERT INTO user_project VALUES (?, ?)", member, project);
+        }
+        long leaf = task(project, 1, false);
+        db.update("UPDATE task SET engineer_id = ? WHERE id = ?", own, leaf);
+        String ownToken = logIn(ownEmail, password);
+        String otherToken = logIn(otherEmail, password);
+
+        int update = JsonPath.read(report(logIn(vendorEmail, password), leaf, "{\"doneQty\":10}")
+                .andReturn().getResponse().getContentAsString(), "$.id");
+
+        // Another engineer of the same project neither sees nor decides it.
+        mvc.perform(get("/api/engineer/progress?status=PENDING").header("Authorization", otherToken))
+                .andExpect(jsonPath("$.length()").value(0));
+        decide(otherToken, update, "approve", "{}").andExpect(status().isNotFound());
+        mvc.perform(get("/api/engineer/progress?status=PENDING").header("Authorization", ownToken))
+                .andExpect(jsonPath("$.length()").value(1));
+        decide(ownToken, update, "approve", "{}").andExpect(jsonPath("$.status").value("APPROVED"));
     }
 
     @Test
@@ -147,6 +183,45 @@ class VendorProgressApiTest {
                 .andExpect(jsonPath("$[?(@.status=='REJECTED')].reviewRemark").value("photo does not match"));
     }
 
+    /** Planned dates drive delays and planned vs actual, so what a vendor reports must never move them. */
+    @Test
+    void approvalKeepsPlannedDatesAndStoresActualOnes() throws Exception {
+        String vendorEmail = UUID.randomUUID() + "@example.com";
+        String engineerEmail = UUID.randomUUID() + "@example.com";
+        String password = UUID.randomUUID().toString();
+        long project = insert("INSERT INTO project (title) VALUES ('p')");
+        db.update("INSERT INTO user_project VALUES (?, ?)", user("VENDOR", vendorEmail, password), project);
+        db.update("INSERT INTO user_project VALUES (?, ?)", user("ENGINEER", engineerEmail, password), project);
+        long leaf = task(project, 1, false);
+        db.update("UPDATE task SET start = '2026-01-10', finish = '2026-01-20' WHERE id = ?", leaf);
+        String vendorToken = logIn(vendorEmail, password);
+        String engineerToken = logIn(engineerEmail, password);
+
+        int first = JsonPath.read(report(vendorToken, leaf, "{\"doneQty\":40,\"actualStart\":\"2026-02-01T08:00:00\"}")
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString(), "$.id");
+        decide(engineerToken, first, "approve", "{}").andExpect(status().isOk());
+        assertDates(leaf, "2026-01-10 00:00:00", "2026-01-20 00:00:00", "2026-02-01 08:00:00", null);
+
+        // Checked against the actual start, not the planned one, which is earlier.
+        report(vendorToken, leaf, "{\"doneQty\":60,\"actualFinish\":\"2026-01-25T17:00:00\"}")
+                .andExpect(status().isBadRequest());
+        // A later report without a start keeps the one already recorded.
+        int last = JsonPath.read(report(vendorToken, leaf, "{\"doneQty\":60,\"actualFinish\":\"2026-02-09T17:00:00\"}")
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString(), "$.id");
+        decide(engineerToken, last, "approve", "{}").andExpect(status().isOk());
+        assertDates(leaf, "2026-01-10 00:00:00", "2026-01-20 00:00:00", "2026-02-01 08:00:00", "2026-02-09 17:00:00");
+        assertEquals("2026-01-20 00:00:00",
+                db.queryForObject("SELECT finish_date::text FROM project WHERE id = ?", String.class, project));
+    }
+
+    private void assertDates(long task, String start, String finish, String actualStart, String actualFinish) {
+        Map<String, Object> row = db.queryForMap("""
+                SELECT start::text AS s, finish::text AS f, actual_start::text AS "as", actual_finish::text AS af
+                FROM task WHERE id = ?""", task);
+        assertEquals(Arrays.asList(start, finish, actualStart, actualFinish),
+                Arrays.asList(row.get("s"), row.get("f"), row.get("as"), row.get("af")));
+    }
+
     @Test
     void vendorWorksOnlyOnMappedProjects() throws Exception {
         String email = UUID.randomUUID() + "@example.com";
@@ -169,6 +244,15 @@ class VendorProgressApiTest {
         mvc.perform(get("/api/vendor/projects/" + other + "/tasks").header("Authorization", token))
                 .andExpect(status().isNotFound());
         report(token, hidden, "{\"doneQty\":10}").andExpect(status().isNotFound());
+        // Another vendor on the same project may see the plan but not report on this vendor's task.
+        String otherEmail = UUID.randomUUID() + "@example.com";
+        long otherVendor = insert("INSERT INTO app_user (name, email, password_hash, role) VALUES ('W', ?, ?, 'VENDOR')",
+                otherEmail, passwords.encode(password));
+        db.update("INSERT INTO user_project VALUES (?, ?)", otherVendor, mine);
+        String otherToken = logIn(otherEmail, password);
+        report(otherToken, leaf, "{\"doneQty\":10}").andExpect(status().isNotFound());
+        mvc.perform(get("/api/vendor/tasks/" + leaf + "/progress").header("Authorization", otherToken))
+                .andExpect(status().isNotFound());
         mvc.perform(get("/api/vendor/tasks/" + hidden + "/progress").header("Authorization", token))
                 .andExpect(status().isNotFound());
 
@@ -200,7 +284,7 @@ class VendorProgressApiTest {
         mvc.perform(get("/api/vendor/tasks/" + leaf + "/progress").header("Authorization", token))
                 .andExpect(jsonPath("$.length()").value(1));
         assertEquals(0, db.queryForObject("SELECT percent_complete FROM task WHERE id = ?", Integer.class, leaf));
-        assertEquals("MPP", db.queryForObject("SELECT progress_source FROM task WHERE id = ?", String.class, leaf));
+        assertEquals("MANUAL", db.queryForObject("SELECT progress_source FROM task WHERE id = ?", String.class, leaf));
 
         mvc.perform(get("/api/vendor/projects").header("Authorization", logIn(adminEmail, adminPassword)))
                 .andExpect(status().isForbidden());

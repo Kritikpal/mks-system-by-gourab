@@ -1,79 +1,62 @@
 /*
  * Colour tokens. This is the only place colours are defined.
- * Light is the default theme (see ThemeProvider). Look: soft lavender-violet accent (--primary),
- * pastel status colours and a tinted frame (--sidebar) around a white content panel (--background).
+ * Look: the approved "Prabaha dashboard redesign": navy menu, white panels on light grey, steel blue controls.
+ * Light only: the design has no dark version.
  */
 
 :root {
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.2 0.025 275);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.2 0.025 275);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.2 0.025 275);
-  --primary: oklch(0.58 0.2 285);
-  --primary-foreground: oklch(0.99 0 0);
-  --secondary: oklch(0.96 0.012 285);
-  --secondary-foreground: oklch(0.25 0.03 275);
-  --muted: oklch(0.967 0.004 285);
-  --muted-foreground: oklch(0.55 0.02 280);
-  --accent: oklch(0.955 0.02 285);
-  --accent-foreground: oklch(0.3 0.08 285);
-  --destructive: oklch(0.6 0.22 25);
-  --success: oklch(0.68 0.19 148);
-  --warning: oklch(0.78 0.16 80);
-  --border: oklch(0.925 0.006 285);
-  --input: oklch(0.915 0.008 285);
-  --ring: oklch(0.65 0.17 285);
-  --chart-1: oklch(0.72 0.13 285);
-  --chart-2: oklch(0.75 0.12 240);
-  --chart-3: oklch(0.72 0.18 148);
-  --chart-4: oklch(0.8 0.15 80);
-  --chart-5: oklch(0.7 0.16 330);
-  --sidebar: oklch(0.968 0.004 285);
-  --sidebar-foreground: oklch(0.3 0.02 275);
-  --sidebar-primary: oklch(0.58 0.2 285);
-  --sidebar-primary-foreground: oklch(0.99 0 0);
-  --sidebar-accent: oklch(0.925 0.005 285);
-  --sidebar-accent-foreground: oklch(0.2 0.025 275);
-  --sidebar-border: oklch(0.925 0.006 285);
-  --sidebar-ring: oklch(0.65 0.17 285);
-}
-
-.dark {
-  --background: oklch(0.17 0.02 280);
-  --foreground: oklch(0.96 0.005 280);
-  --card: oklch(0.21 0.025 280);
-  --card-foreground: oklch(0.96 0.005 280);
-  --popover: oklch(0.23 0.025 280);
-  --popover-foreground: oklch(0.96 0.005 280);
-  --primary: oklch(0.68 0.18 280);
-  --primary-foreground: oklch(0.15 0.03 280);
-  --secondary: oklch(0.27 0.025 280);
-  --secondary-foreground: oklch(0.96 0.005 280);
-  --muted: oklch(0.27 0.025 280);
-  --muted-foreground: oklch(0.72 0.03 280);
-  --accent: oklch(0.3 0.04 280);
-  --accent-foreground: oklch(0.96 0.005 280);
-  --destructive: oklch(0.7 0.19 22);
-  --success: oklch(0.72 0.16 150);
-  --warning: oklch(0.8 0.15 80);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 14%);
-  --ring: oklch(0.68 0.18 280);
-  --chart-1: oklch(0.68 0.18 280);
-  --chart-2: oklch(0.75 0.13 230);
-  --chart-3: oklch(0.72 0.16 150);
-  --chart-4: oklch(0.8 0.15 80);
-  --chart-5: oklch(0.7 0.17 300);
-  --sidebar: oklch(0.19 0.025 280);
-  --sidebar-foreground: oklch(0.96 0.005 280);
-  --sidebar-primary: oklch(0.68 0.18 280);
-  --sidebar-primary-foreground: oklch(0.15 0.03 280);
-  --sidebar-accent: oklch(0.28 0.04 280);
-  --sidebar-accent-foreground: oklch(0.96 0.005 280);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.68 0.18 280);
+  --background: #f2f4f7;
+  --foreground: #16202e;
+  --card: #ffffff;
+  --card-foreground: #16202e;
+  --popover: #ffffff;
+  --popover-foreground: #16202e;
+  --primary: #0f2a4a;
+  --primary-hover: #17406e;
+  --primary-foreground: #ffffff;
+  --link: #0f4c8a;
+  --link-hover: #0a3564;
+  --info-soft: #e3eefb;
+  --schedule-rest: #c9d8ec;
+  --control: #0f4c8a;
+  --control-off: #b4bdcb;
+  --secondary: #eceff3;
+  --secondary-foreground: #16202e;
+  --muted: #f2f4f7;
+  --muted-foreground: #4a5565;
+  --accent: #f2f4f7;
+  --accent-foreground: #16202e;
+  --destructive: #a1281c;
+  --destructive-soft: #fdecea;
+  --destructive-line: #e4b4ae;
+  --success: #1f6b3f;
+  --success-soft: #e4f3e9;
+  --warning: #7a5200;
+  --warning-soft: #fff3d6;
+  --pending: #e5a823;
+  --neutral-soft: #eceff3;
+  --table-head: #f7f9fb;
+  --border: #dde2ea;
+  --divider: #e6eaf0;
+  --input: #c5ccd8;
+  --ring: #1d6fd1;
+  --chart-1: #0f4c8a;
+  --chart-2: #6fb1ff;
+  --chart-3: #1f6b3f;
+  --chart-4: #7a5200;
+  --chart-5: #a1281c;
+  /* Vendor performance bars: on time, delayed, rejected. Always shown with value labels and a data table. */
+  --series-good: #0e8f6a;
+  --series-muted: #a7afbb;
+  --series-bad: #e04b38;
+  --sidebar: #0f2a4a;
+  --sidebar-foreground: #c9d6e6;
+  --sidebar-primary: #6fb1ff;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #1c3a5e;
+  --sidebar-accent-foreground: #ffffff;
+  --sidebar-border: #36567e;
+  --sidebar-ring: #6fb1ff;
 }
 
 /* Maps the tokens above to Tailwind colour utilities (bg-primary, text-success, ...). */
@@ -96,6 +79,24 @@
   --color-success: var(--success);
   --color-warning: var(--warning);
   --color-border: var(--border);
+  --color-primary-hover: var(--primary-hover);
+  --color-link: var(--link);
+  --color-link-hover: var(--link-hover);
+  --color-info-soft: var(--info-soft);
+  --color-schedule-rest: var(--schedule-rest);
+  --color-control: var(--control);
+  --color-control-off: var(--control-off);
+  --color-destructive-soft: var(--destructive-soft);
+  --color-destructive-line: var(--destructive-line);
+  /* Windows: the navy of the menu over the page, and a deep shadow under the window. */
+  --color-scrim: rgb(15 42 74 / 0.5);
+  --shadow-dialog: 0 24px 60px rgb(15 42 74 / 0.35);
+  --color-success-soft: var(--success-soft);
+  --color-warning-soft: var(--warning-soft);
+  --color-pending: var(--pending);
+  --color-neutral-soft: var(--neutral-soft);
+  --color-table-head: var(--table-head);
+  --color-divider: var(--divider);
   --color-input: var(--input);
   --color-ring: var(--ring);
   --color-chart-1: var(--chart-1);
@@ -103,6 +104,9 @@
   --color-chart-3: var(--chart-3);
   --color-chart-4: var(--chart-4);
   --color-chart-5: var(--chart-5);
+  --color-series-good: var(--series-good);
+  --color-series-muted: var(--series-muted);
+  --color-series-bad: var(--series-bad);
   --color-sidebar: var(--sidebar);
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar-primary: var(--sidebar-primary);

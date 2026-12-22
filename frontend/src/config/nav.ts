@@ -1,42 +1,18 @@
-import { BarChart3, FolderKanban, HardHat, LayoutDashboard, Settings, Truck, type LucideIcon } from "lucide-react";
+import type { ComponentType } from "react";
+import { AccountsIcon, ProjectsIcon, ReportsIcon, SettingsIcon } from "@/components/layout/menu-icons";
 import { ROUTES } from "@/config/routes";
 
 export interface NavItem {
   label: string;
   href: string;
-  icon: LucideIcon;
-  /** True when only the exact path should mark the item active. */
-  exact?: boolean;
+  icon: ComponentType;
+  /** Other sections that belong to this item. */
+  also?: readonly string[];
 }
 
-export interface NavGroup {
-  label: string;
-  items: NavItem[];
-}
-
-export const ADMIN_NAV: NavGroup[] = [
-  {
-    label: "Overview",
-    items: [{ label: "Dashboard", href: ROUTES.admin, icon: LayoutDashboard, exact: true }],
-  },
-  {
-    label: "Manage",
-    items: [
-      { label: "Projects", href: ROUTES.projects, icon: FolderKanban },
-    ],
-  },
-  {
-    label: "People",
-    items: [
-      { label: "Vendors", href: ROUTES.vendors, icon: Truck },
-      { label: "Engineers", href: ROUTES.engineers, icon: HardHat },
-    ],
-  },
-  {
-    label: "System",
-    items: [
-      { label: "Configuration", href: ROUTES.configuration, icon: Settings },
-      { label: "Reports", href: ROUTES.reports, icon: BarChart3 },
-    ],
-  },
+export const ADMIN_NAV: readonly NavItem[] = [
+  { label: "Projects", href: ROUTES.projects, icon: ProjectsIcon, also: [ROUTES.progress] },
+  { label: "Accounts", href: ROUTES.vendors, icon: AccountsIcon, also: [ROUTES.engineers] },
+  { label: "Reports", href: ROUTES.reports, icon: ReportsIcon },
+  { label: "Settings", href: ROUTES.settings, icon: SettingsIcon },
 ];
