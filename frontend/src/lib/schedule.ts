@@ -3,8 +3,6 @@ import type { Task } from "@/lib/api/types";
 const MS_PER_DAY = 86_400_000;
 /** Days from which a request that still waits is shown in red. */
 export const LONG_WAIT_DAYS = 3;
-const WINDOW_MONTHS = 6;
-const MONTHS_BEFORE_TODAY = 2;
 const dayInIndia = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" });
 
 /** Whole days since 1970 for the date part of an ISO date-time, or null when there is none. */
@@ -29,35 +27,49 @@ export function daysSince(timestamp: string): number {
   return (Date.parse(todayInIndia()) - Date.parse(dayInIndia.format(new Date(timestamp)))) / MS_PER_DAY;
 }
 
+/** Pixels per day on the timeline; the whole project is scrolled sideways at this scale. */
+export const PX_PER_DAY = 3;
+
+export interface TimelineMonth {
+  label: string;
+  title: string;
+  /** Left edge in percent of the whole timeline. */
+  left: number;
+  /** Width in pixels. */
+  width: number;
+}
+
 export interface ScheduleWindow {
-  months: { label: string; title: string }[];
-  /** True when the schedule goes on before or after the months shown. */
-  hasEarlier: boolean;
-  hasLater: boolean;
-  /** Distance from the left edge in percent; below 0 or above 100 is outside the window. */
+  months: TimelineMonth[];
+  /** Full width of the timeline in pixels. */
+  width: number;
+  /** Distance from the left edge in percent; below 0 or above 100 is outside the timeline. */
   position: (day: number) => number;
 }
 
-/** Six months of the schedule: from two months before today, or the nearest ones that have tasks, moved by `shift` months. */
-export function scheduleWindow(tasks: Task[], today: number, shift: number): ScheduleWindow {
+/** Every month from the first task (or today, if earlier) to the last task (or today, if later). */
+export function scheduleWindow(tasks: Task[], today: number): ScheduleWindow {
   const days = tasks.flatMap((task) => [dayOf(task.start), dayOf(task.finish)]).filter((day) => day !== null);
-  const firstTaskDay = days.length > 0 ? days.reduce((a, b) => Math.min(a, b)) : today;
-  const lastTaskDay = days.length > 0 ? days.reduce((a, b) => Math.max(a, b)) : today;
-  const latestStart = Math.max(monthStart(firstTaskDay), monthStart(lastTaskDay, 1 - WINDOW_MONTHS));
-  const preferred = Math.max(monthStart(today, -MONTHS_BEFORE_TODAY), monthStart(firstTaskDay));
-  const first = monthStart(Math.min(preferred, latestStart), shift);
-  const end = monthStart(first, WINDOW_MONTHS);
-  const months = Array.from({ length: WINDOW_MONTHS }, (_, index) => {
-    const date = new Date(monthStart(first, index) * MS_PER_DAY);
-    return {
-      label: date.toLocaleDateString("en", { month: "short", timeZone: "UTC" }),
+  const earliest = days.length > 0 ? Math.min(...days, today) : today;
+  const latest = days.length > 0 ? Math.max(...days, today) : today;
+  const first = monthStart(earliest);
+  const end = monthStart(latest, 1);
+  const total = end - first;
+  const months: TimelineMonth[] = [];
+  for (let month = 0; monthStart(first, month) < end; month += 1) {
+    const from = monthStart(first, month);
+    const to = monthStart(first, month + 1);
+    const date = new Date(from * MS_PER_DAY);
+    months.push({
+      label: date.toLocaleDateString("en", { month: "short", year: "2-digit", timeZone: "UTC" }),
       title: date.toLocaleDateString("en", { month: "long", year: "numeric", timeZone: "UTC" }),
-    };
-  });
+      left: ((from - first) / total) * 100,
+      width: (to - from) * PX_PER_DAY,
+    });
+  }
   return {
     months,
-    hasEarlier: firstTaskDay < first,
-    hasLater: lastTaskDay >= end,
-    position: (day) => ((day - first) / (end - first)) * 100,
+    width: total * PX_PER_DAY,
+    position: (day) => ((day - first) / total) * 100,
   };
 }

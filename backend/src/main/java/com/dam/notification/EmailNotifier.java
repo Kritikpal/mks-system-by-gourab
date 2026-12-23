@@ -67,7 +67,7 @@ public class EmailNotifier {
     EmailNotifier(NotificationRepository data, ObjectProvider<JavaMailSender> mail, TemplateEngine templates,
             SettingsRepository settings, @Value("${app.mail.enabled:false}") boolean enabled,
             @Value("${app.mail.from:no-reply@localhost}") String from,
-            @Value("${app.name:Prabaha}") String appName) {
+            @Value("${app.name:MKS}") String appName) {
         this.data = data;
         this.mail = mail;
         this.templates = templates;

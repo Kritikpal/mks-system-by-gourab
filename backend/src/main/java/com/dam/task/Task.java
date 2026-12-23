@@ -6,8 +6,8 @@ import java.time.LocalDateTime;
 
 /** One row of the task tree as the API shows it. Components map to the aliases in {@link TaskRepository}. */
 public record Task(long id, Long parentId, String wbs, int outlineLevel, String name, String notes, boolean isSummary,
-        boolean isMilestone, String status, String priority, Long assigneeId, String assigneeName,
-        Long engineerId, String engineerName,
+        String status, String priority, Long assigneeId, String assigneeName,
+        Long engineerId, String engineerName, Long predecessorId,
         LocalDateTime start, LocalDateTime finish, BigDecimal durationDays,
         BigDecimal qty, String unit, BigDecimal doneQty, BigDecimal percentComplete, LocalDateTime actualStart,
         LocalDateTime actualFinish, int notifyCount) {

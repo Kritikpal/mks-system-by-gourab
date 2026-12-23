@@ -56,3 +56,14 @@ export function initials(name: string): string {
 export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : "Something went wrong. Please try again.";
 }
+
+/** "₹ 62.99 Cr"; the dash when no amount is entered. */
+export function crore(value: number | null): string {
+  return value === null ? EMPTY_VALUE : `₹ ${value.toFixed(2)} Cr`;
+}
+
+/** The typed amount in crore, or null when the field is empty or not a number. */
+export function toCrore(value: string): number | null {
+  const amount = Number(value);
+  return value.trim() === "" || Number.isNaN(amount) ? null : amount;
+}

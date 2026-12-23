@@ -13,7 +13,7 @@ import { ROUTES } from "@/config/routes";
 import { DeleteProjectDialog } from "@/features/projects/delete-project-dialog";
 import { projectsApi, queryKeys } from "@/lib/api/endpoints";
 import type { Project, ProjectStatus } from "@/lib/api/types";
-import { errorMessage, formatDate, fromDateInput, toDateInput } from "@/lib/format";
+import { errorMessage, formatDate, fromDateInput, toCrore, toDateInput } from "@/lib/format";
 import { PROJECT_STATUSES } from "@/lib/labels";
 import { ui } from "@/styles/classes";
 
@@ -41,6 +41,9 @@ function ProjectForm({ project, onDone }: { project?: Project; onDone: () => voi
   const [title, setTitle] = useState(project?.title ?? "");
   const [startDate, setStartDate] = useState(toDateInput(project?.startDate ?? null));
   const [status, setStatus] = useState<ProjectStatus>(project?.status ?? "PLANNING");
+  const [agreementNo, setAgreementNo] = useState(project?.agreementNo ?? "");
+  const [agreementAmount, setAgreementAmount] = useState(project?.agreementAmountCr?.toString() ?? "");
+  const [executedAmount, setExecutedAmount] = useState(project?.executedAmountCr?.toString() ?? "");
   const [error, setError] = useState<string | null>(null);
 
   const save = useMutation({
@@ -49,6 +52,9 @@ function ProjectForm({ project, onDone }: { project?: Project; onDone: () => voi
         title: title.trim(),
         startDate: fromDateInput(startDate, project?.startDate ?? null),
         status,
+        agreementNo: agreementNo.trim() || null,
+        agreementAmountCr: toCrore(agreementAmount),
+        executedAmountCr: toCrore(executedAmount),
       };
       return project ? projectsApi.update(project.id, input) : projectsApi.create(input);
     },
@@ -72,7 +78,7 @@ function ProjectForm({ project, onDone }: { project?: Project; onDone: () => voi
         <DialogTitle>{project ? "Edit project" : "New project"}</DialogTitle>
         <DialogDescription>
           {project
-            ? "Changes the title, start date and status. Tasks and the team stay as they are."
+            ? "Changes the title, dates, status, cost and agreement. Tasks and the team stay as they are."
             : "Creates an empty project. You add its tasks and team from the project page."}
         </DialogDescription>
       </DialogHeader>
@@ -82,7 +88,7 @@ function ProjectForm({ project, onDone }: { project?: Project; onDone: () => voi
           <Input id="project-title" value={title} onChange={(event) => setTitle(event.target.value)} required />
         </Field>
         <Field>
-          <FieldLabel htmlFor="project-start">Start date</FieldLabel>
+          <FieldLabel htmlFor="project-start">Date of commencement</FieldLabel>
           <Input id="project-start" type="date" value={startDate} onChange={(event) => setStartDate(event.target.value)} />
           <p className={ui.noteText}>
             {project ? "Moving the start date does not move the tasks." : "Optional. You can set it later."}
@@ -102,6 +108,42 @@ function ProjectForm({ project, onDone }: { project?: Project; onDone: () => voi
               </option>
             ))}
           </select>
+        </Field>
+        <Field>
+          <FieldLabel htmlFor="project-agreement">Agreement no.</FieldLabel>
+          <Input
+            id="project-agreement"
+            value={agreementNo}
+            maxLength={200}
+            placeholder="e.g. 01/EPC/2023-24 Dt: 11.09.2023"
+            onChange={(event) => setAgreementNo(event.target.value)}
+          />
+        </Field>
+        <Field>
+          <FieldLabel htmlFor="project-agreement-amount">Agreement amount (₹ crore)</FieldLabel>
+          <Input
+            id="project-agreement-amount"
+            type="number"
+            inputMode="decimal"
+            min="0"
+            step="0.01"
+            placeholder="e.g. 62.99"
+            value={agreementAmount}
+            onChange={(event) => setAgreementAmount(event.target.value)}
+          />
+        </Field>
+        <Field>
+          <FieldLabel htmlFor="project-executed-amount">Executed amount (₹ crore)</FieldLabel>
+          <Input
+            id="project-executed-amount"
+            type="number"
+            inputMode="decimal"
+            min="0"
+            step="0.01"
+            placeholder="e.g. 9.5"
+            value={executedAmount}
+            onChange={(event) => setExecutedAmount(event.target.value)}
+          />
         </Field>
         {project ? (
           <dl className={ui.dialogFacts}>

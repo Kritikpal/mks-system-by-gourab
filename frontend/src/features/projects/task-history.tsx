@@ -18,7 +18,7 @@ function itemsOf(entries: ProgressEntry[], notices: TaskNotification[]): Item[] 
   const reports = [...entries]
     .sort((a, b) => a.receivedAt.localeCompare(b.receivedAt))
     .map((entry): Item => {
-      if (entry.status === "APPROVED") approved += entry.doneQty;
+      if (entry.status === "APPROVED") approved += entry.approvedQty ?? entry.doneQty;
       const total = entry.status === "REJECTED" ? null : approved + (entry.status === "PENDING" ? entry.doneQty : 0);
       return { kind: "report", at: entry.receivedAt, entry, total };
     });

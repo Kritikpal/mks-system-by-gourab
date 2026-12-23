@@ -138,7 +138,7 @@ class DelayAlertJobTest {
         settings("delay_after_days = 2");
         assertEquals(List.of(), runAt(TODAY, 9));
         settings("delay_after_days = 1");
-        db.update("UPDATE task SET status = 'COMPLETED', qty = 0 WHERE id = ?", late); // like a finished milestone
+        db.update("UPDATE task SET status = 'COMPLETED', qty = 0 WHERE id = ?", late);
         assertEquals(0, tasks.delayed(project, TODAY, 1).size());
         assertEquals(List.of(), runAt(TODAY, 9));
     }

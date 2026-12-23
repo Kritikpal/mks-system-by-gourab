@@ -21,6 +21,7 @@ import type { Task, TaskInput, TaskPriority, TaskStatus } from "@/lib/api/types"
 import { errorMessage, fromDateInput, plural, toDateInput } from "@/lib/format";
 import { TASK_PRIORITIES, TASK_STATUSES } from "@/lib/labels";
 import { ui } from "@/styles/classes";
+import { TaskCombobox } from "@/features/projects/task-combobox";
 
 const MS_PER_DAY = 86_400_000;
 
@@ -61,15 +62,17 @@ function TaskForm({ projectId, target, onDone }: { projectId: number; target: Ta
 
   const [name, setName] = useState(task?.name ?? "");
   const [notes, setNotes] = useState(task?.notes ?? "");
-  const [milestone, setMilestone] = useState(task?.isMilestone ?? false);
   // A new subtask starts with its parent's dates.
   const startingDates = task ?? (target.mode === "create" ? target.parent : null);
   const [start, setStart] = useState(toDateInput(startingDates?.start ?? null));
   const [finish, setFinish] = useState(toDateInput(startingDates?.finish ?? null));
+  const [actualStart, setActualStart] = useState(toDateInput(task?.actualStart ?? null));
+  const [actualFinish, setActualFinish] = useState(toDateInput(task?.actualFinish ?? null));
   const [qty, setQty] = useState(String(task?.qty ?? 0));
   const [unit, setUnit] = useState(task?.unit ?? "");
   const [priority, setPriority] = useState<TaskPriority>(task?.priority ?? "NORMAL");
   const [status, setStatus] = useState<TaskStatus>(task?.status ?? "NOT_STARTED");
+  const [predecessorId, setPredecessorId] = useState(task?.predecessorId ? String(task.predecessorId) : "");
   const [error, setError] = useState<string | null>(null);
 
   const save = useMutation({
@@ -77,16 +80,20 @@ function TaskForm({ projectId, target, onDone }: { projectId: number; target: Ta
       const input: TaskInput = {
         name: name.trim(),
         notes: notes.trim() || null,
-        milestone,
         start: fromDateInput(start, task?.start ?? null),
-        finish: milestone ? null : fromDateInput(finish, task?.finish ?? null),
-        qty: milestone ? 0 : Number(qty),
-        unit: milestone ? "" : unit.trim(),
+        finish: fromDateInput(finish, task?.finish ?? null),
+        qty: Number(qty),
+        unit: unit.trim(),
         priority,
         status,
+        predecessorId: summary || !predecessorId ? null : Number(predecessorId),
       };
       return target.mode === "edit"
-        ? projectsApi.updateTask(projectId, target.task.id, input)
+        ? projectsApi.updateTask(projectId, target.task.id, {
+            ...input,
+            actualStart: fromDateInput(actualStart, task?.actualStart ?? null),
+            actualFinish: fromDateInput(actualFinish, task?.actualFinish ?? null),
+          })
         : projectsApi.createTask(projectId, {
             ...input,
             parentId: parentId ? Number(parentId) : null,
@@ -110,12 +117,22 @@ function TaskForm({ projectId, target, onDone }: { projectId: number; target: Ta
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError(null);
-    if (!milestone && start && finish && finish < start) {
+    if (start && finish && finish < start) {
       setError("The finish date is before the start date.");
+      return;
+    }
+    if (actualStart && actualFinish && actualFinish < actualStart) {
+      setError("The actual finish is before the actual start.");
       return;
     }
     if (!Number.isFinite(Number(qty)) || Number(qty) < 0) {
       setError("Quantity must be zero or more.");
+      return;
+    }
+    const chosen = (tasks.data ?? []).find((each) => String(each.id) === predecessorId);
+    const chosenFinish = chosen?.finish ? toDateInput(chosen.finish) : "";
+    if (chosen && start && chosenFinish && start < chosenFinish) {
+      setError(`The start date cannot be before ${chosen.name} finishes on ${chosenFinish}.`);
       return;
     }
     save.mutate();
@@ -125,26 +142,22 @@ function TaskForm({ projectId, target, onDone }: { projectId: number; target: Ta
   const parent = all.find((each) => String(each.id) === parentId) ?? null;
   const siblings = all.filter((each) => each.parentId === (parent?.id ?? null)).length;
   const newWbs = parent ? `${parent.wbs}.${siblings + 1}` : String(siblings + 1);
+  const predecessorTask = all.find((each) => String(each.id) === predecessorId) ?? null;
   const days =
-    !milestone && start && finish && finish >= start ? (Date.parse(finish) - Date.parse(start)) / MS_PER_DAY + 1 : null;
+    start && finish && finish >= start ? (Date.parse(finish) - Date.parse(start)) / MS_PER_DAY + 1 : null;
 
   return (
     <form onSubmit={handleSubmit} className={ui.formStack}>
       <DialogHeader>
         <DialogTitle>
-          {task ? `Edit ${milestone ? "milestone" : "task"} ${task.wbs}` : milestone ? "Add milestone" : "Add task"}
+          {task ? `Edit task ${task.wbs}` : "Add task"}
         </DialogTitle>
         <DialogDescription>
           {project.data ? `${project.data.title}. ` : ""}
           {summary
             ? "A task with subtasks takes its dates, quantity and progress from them."
             : "Outline numbers and the project finish date update on their own."}
-          {task || milestone
-            ? ""
-            : " A new task goes to the team's first vendor and engineer; change that with Assign."}
-          {milestone
-            ? " A milestone marks a key date. It has no quantity, vendor or engineer, and does not count towards progress."
-            : ""}
+          {task ? "" : " A new task goes to the team's first vendor and engineer; change that with Assign."}
         </DialogDescription>
       </DialogHeader>
       <FieldGroup className={ui.dialogFields}>
@@ -155,21 +168,14 @@ function TaskForm({ projectId, target, onDone }: { projectId: number; target: Ta
         {target.mode === "create" ? (
           <Field>
             <FieldLabel htmlFor="task-parent">Under</FieldLabel>
-            <select
+            <TaskCombobox
               id="task-parent"
-              className={ui.nativeSelect}
+              projectId={projectId}
               value={parentId}
-              onChange={(event) => setParentId(event.target.value)}
-            >
-              <option value="">Top level</option>
-              {all
-                .filter((each) => !each.isMilestone)
-                .map((each) => (
-                  <option key={each.id} value={each.id}>
-                    {each.wbs} {each.name}
-                  </option>
-                ))}
-            </select>
+              selectedLabel={parent ? `${parent.wbs} ${parent.name}` : ""}
+              onChange={setParentId}
+              placeholder="Top level. Type to search a task."
+            />
             <p className={ui.noteText}>
               {parent
                 ? `The new task becomes ${newWbs}, the last subtask of ${parent.name}.`
@@ -179,36 +185,61 @@ function TaskForm({ projectId, target, onDone }: { projectId: number; target: Ta
         ) : null}
         {summary ? null : (
           <>
-            <label className={ui.row}>
-              <input
-                type="checkbox"
-                className={ui.tableCheckbox}
-                checked={milestone}
-                onChange={(event) => setMilestone(event.target.checked)}
-              />
-              Milestone (a single date, no duration)
-            </label>
             <div className={ui.twoFields}>
               <Field>
-                <FieldLabel htmlFor="task-start">{milestone ? "Date" : "Start date"}</FieldLabel>
+                <FieldLabel htmlFor="task-start">Start date</FieldLabel>
                 <Input id="task-start" type="date" value={start} onChange={(event) => setStart(event.target.value)} />
               </Field>
-              {milestone ? null : (
-                <Field>
-                  <FieldLabel htmlFor="task-finish">Finish date</FieldLabel>
-                  <Input
-                    id="task-finish"
-                    type="date"
-                    value={finish}
-                    min={start || undefined}
-                    onChange={(event) => setFinish(event.target.value)}
-                  />
-                  {days ? <p className={ui.noteText}>{plural(days, "calendar day")}.</p> : null}
-                </Field>
-              )}
+              <Field>
+                <FieldLabel htmlFor="task-finish">Finish date</FieldLabel>
+                <Input
+                  id="task-finish"
+                  type="date"
+                  value={finish}
+                  min={start || undefined}
+                  onChange={(event) => setFinish(event.target.value)}
+                />
+                {days ? <p className={ui.noteText}>{plural(days, "calendar day")}.</p> : null}
+              </Field>
             </div>
-            {milestone ? null : (
+            {target.mode === "edit" ? (
               <div className={ui.twoFields}>
+                <Field>
+                  <FieldLabel htmlFor="task-actual-start">Actual start</FieldLabel>
+                  <Input
+                    id="task-actual-start"
+                    type="date"
+                    value={actualStart}
+                    onChange={(event) => setActualStart(event.target.value)}
+                  />
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="task-actual-finish">Actual finish</FieldLabel>
+                  <Input
+                    id="task-actual-finish"
+                    type="date"
+                    value={actualFinish}
+                    min={actualStart || undefined}
+                    onChange={(event) => setActualFinish(event.target.value)}
+                  />
+                </Field>
+              </div>
+            ) : null}
+            <Field>
+              <FieldLabel htmlFor="task-predecessor">Predecessor</FieldLabel>
+              <TaskCombobox
+                id="task-predecessor"
+                projectId={projectId}
+                value={predecessorId}
+                selectedLabel={predecessorTask ? `${predecessorTask.wbs} ${predecessorTask.name}` : ""}
+                onChange={setPredecessorId}
+                leafOnly
+                excludeId={task?.id}
+                placeholder="None. Type to search a task."
+              />
+              <p className={ui.noteText}>Optional. This task cannot start before its predecessor finishes.</p>
+            </Field>
+            <div className={ui.twoFields}>
                 <Field>
                   <FieldLabel htmlFor="task-qty">Quantity</FieldLabel>
                   <Input
@@ -227,7 +258,6 @@ function TaskForm({ projectId, target, onDone }: { projectId: number; target: Ta
                   <Input id="task-unit" value={unit} maxLength={20} onChange={(event) => setUnit(event.target.value)} />
                 </Field>
               </div>
-            )}
           </>
         )}
         <div className={ui.twoFields}>
@@ -276,7 +306,7 @@ function TaskForm({ projectId, target, onDone }: { projectId: number; target: Ta
         </Button>
         <Button type="submit" disabled={save.isPending || !name.trim()}>
           {save.isPending ? <Loader2 className={ui.iconSpin} /> : null}
-          {task ? "Save changes" : milestone ? "Add milestone" : "Add task"}
+          {task ? "Save changes" : "Add task"}
         </Button>
       </DialogFooter>
     </form>

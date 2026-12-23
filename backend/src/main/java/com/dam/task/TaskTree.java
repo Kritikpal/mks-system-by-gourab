@@ -19,7 +19,7 @@ import org.springframework.stereotype.Component;
 public class TaskTree {
 
     /** The typed-in part of a task. */
-    public record Node(long id, Long parentId, int position, LocalDateTime start, LocalDateTime finish, boolean milestone) {}
+    public record Node(long id, Long parentId, int position, LocalDateTime start, LocalDateTime finish) {}
 
     /**
      * The derived part. For a summary, start, finish and durationDays are rolled up from its children (null when

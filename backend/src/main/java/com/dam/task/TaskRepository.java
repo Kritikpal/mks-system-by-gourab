@@ -16,20 +16,20 @@ import org.springframework.stereotype.Repository;
 public class TaskRepository {
 
     /** The typed-in part of a leaf or summary, read under a row lock before an edit. */
-    record Current(boolean summary, boolean milestone, LocalDateTime start, LocalDateTime finish) {}
+    record Current(boolean summary, LocalDateTime start, LocalDateTime finish) {}
 
     record Activity(long taskId, OffsetDateTime lastReportAt, OffsetDateTime lastNoticeAt) {}
 
     /** Selects every {@link Task} component from task t; append WHERE and ORDER BY (t.seq is the outline order). */
     private static final String SELECT = """
             SELECT t.id, t.parent_id AS "parentId", t.wbs, t.outline_level AS "outlineLevel", t.name, t.notes,
-                   t.is_summary AS "isSummary", t.is_milestone AS "isMilestone", t.status, t.priority,
+                   t.is_summary AS "isSummary", t.status, t.priority,
                    t.assignee_id AS "assigneeId", a.name AS "assigneeName",
                    t.engineer_id AS "engineerId", e.name AS "engineerName", t.start, t.finish,
                    t.duration_days AS "durationDays", t.qty, t.unit, t.done_qty AS "doneQty",
                    t.percent_complete AS "percentComplete",
                    t.actual_start AS "actualStart", t.actual_finish AS "actualFinish",
-                   t.notify_count AS "notifyCount"
+                   t.notify_count AS "notifyCount", t.predecessor_id AS "predecessorId"
             FROM task t LEFT JOIN app_user a ON a.id = t.assignee_id LEFT JOIN app_user e ON e.id = t.engineer_id
             """;
 
@@ -52,19 +52,38 @@ public class TaskRepository {
                 .query(Task.class).list();
     }
 
+    /** The project's tasks assigned to this engineer, in outline order. */
+    public List<Task> forEngineer(long projectId, long engineerId) {
+        return db.sql(SELECT + " WHERE t.project_id = :project AND t.engineer_id = :engineer ORDER BY t.seq")
+                .param("project", projectId).param("engineer", engineerId).query(Task.class).list();
+    }
+
+    /** The project's tasks assigned to this vendor, in outline order. */
+    public List<Task> forVendor(long projectId, long vendorId) {
+        return db.sql(SELECT + " WHERE t.project_id = :project AND t.assignee_id = :vendor ORDER BY t.seq")
+                .param("project", projectId).param("vendor", vendorId).query(Task.class).list();
+    }
+
     public Optional<Task> find(long projectId, long taskId) {
         return db.sql(SELECT + " WHERE t.project_id = :project AND t.id = :task")
                 .param("project", projectId).param("task", taskId).query(Task.class).optional();
     }
 
-    /** Tasks of every project whose name contains the text, or whose WBS number is the text. */
-    List<TaskMatch> search(String text, int limit) {
+    /**
+     * Tasks whose name contains the text, or whose WBS number is the text. A null projectId searches every project;
+     * an empty text matches every task of the project. leafOnly drops summary tasks; excludeId drops one task.
+     */
+    List<TaskMatch> search(String text, Long projectId, boolean leafOnly, Long excludeId, int limit) {
         return db.sql("""
                         SELECT t.id, t.wbs, t.name, p.id AS "projectId", p.title AS "projectTitle"
                         FROM task t JOIN project p ON p.id = t.project_id
-                        WHERE position(lower(:text) IN lower(t.name)) > 0 OR t.wbs = :text
+                        WHERE (position(lower(:text) IN lower(t.name)) > 0 OR t.wbs = :text)
+                          AND (CAST(:project AS bigint) IS NULL OR t.project_id = CAST(:project AS bigint))
+                          AND (NOT CAST(:leafOnly AS boolean) OR NOT t.is_summary)
+                          AND (CAST(:exclude AS bigint) IS NULL OR t.id <> CAST(:exclude AS bigint))
                         ORDER BY p.title, t.seq LIMIT :limit""")
-                .param("text", text).param("limit", limit).query(TaskMatch.class).list();
+                .param("text", text).param("project", projectId).param("leafOnly", leafOnly)
+                .param("exclude", excludeId).param("limit", limit).query(TaskMatch.class).list();
     }
 
     /** The tasks that are late by the delay rule, oldest first. */
@@ -89,13 +108,30 @@ public class TaskRepository {
                 .param("id", projectId).param("ids", ids).query(Task.class).list();
     }
 
+    /** The task's predecessor, then its predecessor's, and so on: used to find a loop before a link is made. */
+    List<Long> predecessorChain(long taskId) {
+        return db.sql("""
+                        WITH RECURSIVE chain AS (
+                            SELECT id, predecessor_id FROM task WHERE id = :id
+                            UNION ALL
+                            SELECT t.id, t.predecessor_id FROM task t JOIN chain c ON t.id = c.predecessor_id)
+                        SELECT id FROM chain""")
+                .param("id", taskId).query(Long.class).list();
+    }
+
+    /** The tasks that name this one as their predecessor, in outline order. */
+    List<Task> dependents(long taskId) {
+        return db.sql(SELECT + " WHERE t.predecessor_id = :task ORDER BY t.seq")
+                .param("task", taskId).query(Task.class).list();
+    }
+
     Optional<Current> lockCurrent(long projectId, long taskId) {
         return db.sql("""
-                        SELECT is_summary, is_milestone, start, finish FROM task
+                        SELECT is_summary, start, finish FROM task
                         WHERE id = :task AND project_id = :project FOR UPDATE""")
                 .param("task", taskId).param("project", projectId)
-                .query((r, i) -> new Current(r.getBoolean(1), r.getBoolean(2), r.getObject(3, LocalDateTime.class),
-                        r.getObject(4, LocalDateTime.class)))
+                .query((r, i) -> new Current(r.getBoolean(1), r.getObject(2, LocalDateTime.class),
+                        r.getObject(3, LocalDateTime.class)))
                 .optional();
     }
 
@@ -122,12 +158,6 @@ public class TaskRepository {
                 .param("id", taskId).query(Long.class).list();
     }
 
-    /** Empty when the parent is not a task of the project. */
-    Optional<Boolean> isMilestone(long projectId, long taskId) {
-        return db.sql("SELECT is_milestone FROM task WHERE id = :id AND project_id = :project")
-                .param("id", taskId).param("project", projectId).query(Boolean.class).optional();
-    }
-
     long countProgressUpdates(Collection<Long> taskIds) {
         return db.sql("SELECT count(*) FROM progress_update WHERE task_id IN (:ids)").param("ids", taskIds)
                 .query(Long.class).single();
@@ -140,26 +170,23 @@ public class TaskRepository {
             (SELECT u.id FROM user_project up JOIN app_user u ON u.id = up.user_id
              WHERE up.project_id = :project AND u.role = '%s' AND u.is_active ORDER BY u.name, u.id LIMIT 1)""";
 
-    /** A new task (not a milestone) starts assigned to the team's first vendor and first engineer. */
+    /** A new task starts assigned to the team's first vendor and first engineer. */
     long insert(long projectId, TaskCreate request, TaskDates dates, String notes) {
         return db.sql("""
-                        INSERT INTO task (project_id, parent_id, name, notes, is_milestone, start, finish,
-                                          duration_days, qty, unit, priority, status, actual_finish, assignee_id,
-                                          engineer_id)
-                        VALUES (:project, :parent, :name, :notes, :milestone, :start, :finish, :days,
-                                CASE WHEN :milestone THEN 0 ELSE :qty END, CASE WHEN :milestone THEN '' ELSE :unit END,
-                                COALESCE(:priority, 'NORMAL'), COALESCE(:status, 'NOT_STARTED'),
-                                CASE WHEN :milestone AND :status = 'COMPLETED' THEN :now END,
-                                CASE WHEN :milestone THEN NULL ELSE %s END,
-                                CASE WHEN :milestone THEN NULL ELSE %s END)
+                        INSERT INTO task (project_id, parent_id, name, notes, start, finish,
+                                          duration_days, qty, unit, priority, status, assignee_id, engineer_id,
+                                          predecessor_id)
+                        VALUES (:project, :parent, :name, :notes, :start, :finish, :days, :qty, :unit,
+                                COALESCE(:priority, 'NORMAL'), COALESCE(:status, 'NOT_STARTED'), %s, %s,
+                                :predecessor)
                         RETURNING id""".formatted(FIRST_ON_TEAM.formatted("VENDOR"), FIRST_ON_TEAM.formatted("ENGINEER")))
+                .param("predecessor", request.predecessorId())
                 .param("project", projectId).param("parent", request.parentId()).param("name", request.name().trim())
-                .param("notes", notes).param("milestone", request.milestone())
+                .param("notes", notes)
                 .param("start", dates.start()).param("finish", dates.finish()).param("days", dates.days())
                 .param("qty", request.qty() == null ? BigDecimal.ZERO : request.qty())
                 .param("unit", request.unit() == null ? "" : request.unit().trim())
                 .param("priority", request.priority()).param("status", request.status())
-                .param("now", IndiaTime.now())
                 .query(Long.class).single();
     }
 
@@ -191,28 +218,22 @@ public class TaskRepository {
                 .param("task", taskId).update();
     }
 
-    void updateLeaf(long taskId, TaskUpdate request, String notes, boolean milestone, TaskDates dates) {
+    void updateLeaf(long taskId, TaskUpdate request, String notes, TaskDates dates) {
         db.sql("""
-                        UPDATE task SET name = :name, notes = :notes, is_milestone = :milestone, start = :start,
+                        UPDATE task SET name = :name, notes = :notes, start = :start,
                                finish = :finish, duration_days = COALESCE(:days, duration_days),
-                               qty = CASE WHEN :milestone THEN 0 ELSE :qty END,
-                               unit = CASE WHEN :milestone THEN '' ELSE :unit END,
-                               done_qty = CASE WHEN :milestone THEN 0 ELSE LEAST(done_qty, :qty) END,
-                               assignee_id = CASE WHEN :milestone THEN NULL ELSE assignee_id END,
-                               engineer_id = CASE WHEN :milestone THEN NULL ELSE engineer_id END,
-                               -- On a milestone actual_finish is the day it was reached; kept if it already was.
-                               actual_finish = CASE
-                                   WHEN NOT :milestone THEN CASE WHEN is_milestone THEN NULL ELSE actual_finish END
-                                   WHEN COALESCE(:status, status) <> 'COMPLETED' THEN NULL
-                                   WHEN is_milestone AND actual_finish IS NOT NULL THEN actual_finish
-                                   ELSE :now END,
-                               priority = COALESCE(:priority, priority), status = COALESCE(:status, status)
+                               qty = :qty, unit = :unit, done_qty = LEAST(done_qty, :qty),
+                               priority = COALESCE(:priority, priority), status = COALESCE(:status, status),
+                               predecessor_id = :predecessor,
+                               actual_start = :actualStart, actual_finish = :actualFinish
                         WHERE id = :task""")
-                .param("name", request.name().trim()).param("notes", notes).param("milestone", milestone)
+                .param("predecessor", request.predecessorId())
+                .param("actualStart", request.actualStart()).param("actualFinish", request.actualFinish())
+                .param("name", request.name().trim()).param("notes", notes)
                 .param("start", dates.start()).param("finish", dates.finish()).param("days", dates.days())
                 .param("qty", request.qty()).param("unit", request.unit().trim())
                 .param("priority", request.priority()).param("status", request.status())
-                .param("now", IndiaTime.now()).param("task", taskId).update();
+                .param("task", taskId).update();
     }
 
     void assign(long taskId, Long vendorId, Long engineerId) {
@@ -257,11 +278,11 @@ public class TaskRepository {
     // ---- the derived columns of the tree
 
     List<TaskTree.Node> nodes(long projectId) {
-        return db.sql("SELECT id, parent_id, position, start, finish, is_milestone FROM task WHERE project_id = :id")
+        return db.sql("SELECT id, parent_id, position, start, finish FROM task WHERE project_id = :id")
                 .param("id", projectId)
                 .query((r, i) -> new TaskTree.Node(r.getLong("id"), r.getObject("parent_id", Long.class),
                         r.getInt("position"), r.getObject("start", LocalDateTime.class),
-                        r.getObject("finish", LocalDateTime.class), r.getBoolean("is_milestone")))
+                        r.getObject("finish", LocalDateTime.class)))
                 .list();
     }
 
@@ -288,7 +309,7 @@ public class TaskRepository {
 
     /**
      * Percent complete: a leaf is done / qty, or 100 once an admin completes a leaf that has no quantity; a summary
-     * is its leaves weighted by duration.
+     * is the average of its leaves. Days are not used, so progress is about quantity, not time.
      */
     void recalculatePercents(long projectId) {
         db.sql("""
@@ -297,7 +318,6 @@ public class TaskRepository {
                          WHEN status = 'COMPLETED' THEN 100 ELSE 0 END
                 WHERE project_id = :id AND NOT is_summary""").param("id", projectId).update();
         // Each leaf is linked to all of its ancestors, then every summary averages its leaves by duration.
-        // Milestones weigh nothing: they mark a date, not work. A summary holding only milestones shows how many are reached.
         db.sql("""
                 WITH RECURSIVE up AS (
                     SELECT id AS leaf, parent_id AS anc FROM task
@@ -305,12 +325,8 @@ public class TaskRepository {
                     UNION ALL
                     SELECT up.leaf, t.parent_id FROM up JOIN task t ON t.id = up.anc WHERE up.anc IS NOT NULL
                 ), rolled AS (
-                    SELECT up.anc AS id,
-                           COALESCE(ROUND(SUM(l.percent_complete * w.weight) / NULLIF(SUM(w.weight), 0), 2),
-                                    ROUND(AVG(l.percent_complete), 2)) AS pct
+                    SELECT up.anc AS id, ROUND(AVG(l.percent_complete), 2) AS pct
                     FROM up JOIN task l ON l.id = up.leaf
-                         CROSS JOIN LATERAL (SELECT CASE WHEN l.is_milestone THEN 0
-                                                    ELSE GREATEST(COALESCE(l.duration_days, 0), 1) END AS weight) w
                     WHERE up.anc IS NOT NULL GROUP BY up.anc
                 )
                 UPDATE task s SET percent_complete = rolled.pct FROM rolled
@@ -319,7 +335,7 @@ public class TaskRepository {
 
     /**
      * Status follows progress: a summary entirely, a leaf only when it has a quantity to measure. A leaf
-     * without one (e.g. a milestone) and BLOCKED leaves keep the status an admin gave them until 100%.
+     * without one and BLOCKED leaves keep the status an admin gave them until 100%.
      */
     void recalculateStatuses(long projectId) {
         db.sql("""

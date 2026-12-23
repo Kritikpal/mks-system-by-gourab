@@ -8,7 +8,6 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ROUTES } from "@/config/routes";
 import { NotifyEngineerDialog } from "@/features/progress/notify-engineer-dialog";
-import { MilestonePanel } from "@/features/projects/milestone-panel";
 import { NotifyDelayDialog } from "@/features/projects/notify-delay-dialog";
 import { PendingRequestDialog } from "@/features/projects/pending-request-dialog";
 import { TaskAssignDialog } from "@/features/projects/task-assign-dialog";
@@ -111,7 +110,6 @@ export function TaskDetailView() {
         <div className={ui.detailHeader}>
           <div className={ui.detailTitle}>
             <h1 className={ui.pageTitle}>{task.name}</h1>
-            {task.isMilestone ? <span className={`${ui.chip} ${ui.chipGrey}`}>Milestone</span> : null}
             {late ? <span className={`${ui.chip} ${ui.chipRed}`}>{plural(late.delayDays, "day")} late</span> : null}
             {task.priority === "NORMAL" ? null : (
               <span className={`${ui.chip} ${ui.chipGrey}`}>{labelOf(TASK_PRIORITIES, task.priority)} priority</span>
@@ -123,28 +121,22 @@ export function TaskDetailView() {
                 Notify vendor of delay
               </Button>
             ) : null}
-            {task.isMilestone || task.isSummary ? null : (
+            {task.isSummary ? null : (
               <Button variant="outline" onClick={() => setAssigning(true)}>
                 Assign
               </Button>
             )}
-            {task.isMilestone ? null : (
-              <Button variant="outline" onClick={() => setForm({ mode: "create", parent: task })}>
-                Add subtask
-              </Button>
-            )}
+            <Button variant="outline" onClick={() => setForm({ mode: "create", parent: task })}>
+              Add subtask
+            </Button>
             <Button onClick={() => setForm({ mode: "edit", task })}>Edit task</Button>
           </div>
         </div>
       </header>
       <div className={ui.detailColumns}>
         <div className={ui.detailMain}>
-          {task.isMilestone ? (
-            <MilestonePanel projectId={projectId} task={task} isLate={late !== undefined} />
-          ) : (
-            <TaskProgress task={task} pending={pending} />
-          )}
-          {task.isMilestone ? null : task.isSummary ? (
+          <TaskProgress task={task} pending={pending} />
+          {task.isSummary ? (
             <Subtasks projectId={projectId} task={task} all={tasks.data} />
           ) : progress.isError ? (
             <p className={ui.errorText}>{errorMessage(progress.error)}</p>
@@ -178,17 +170,15 @@ export function TaskDetailView() {
           <section className={ui.sidePanel}>
             <h2 className={ui.sectionTitle}>Details</h2>
             <dl className={ui.detailFacts}>
-              {task.isMilestone || task.isSummary ? null : (
+              {task.isSummary ? null : (
                 <>
                   <Fact label="Vendor" value={task.assigneeName ?? "Not assigned"} />
                   <Fact label="Engineer" value={task.engineerName ?? "Not assigned"} />
                 </>
               )}
-              <Fact label={task.isMilestone ? "Date" : "Start"} value={formatDate(task.start)} />
-              {task.isMilestone ? null : (
-                <Fact label="Planned finish" value={formatDate(task.finish)} bad={late !== undefined} />
-              )}
-              {task.durationDays !== null && !task.isMilestone ? (
+              <Fact label="Start" value={formatDate(task.start)} />
+              <Fact label="Planned finish" value={formatDate(task.finish)} bad={late !== undefined} />
+              {task.durationDays !== null ? (
                 <Fact label="Duration" value={plural(task.durationDays, "day")} />
               ) : null}
               {task.qty > 0 ? (
@@ -315,18 +305,10 @@ function Subtasks({ projectId, task, all }: { projectId: number; task: Task; all
                 <Link href={ROUTES.projectTask(projectId, child.id)} className={ui.link}>
                   {child.name}
                 </Link>
-                <span className={ui.muted}>
-                  {child.isMilestone
-                    ? child.status === "COMPLETED"
-                      ? "Reached"
-                      : "Not reached"
-                    : `${Math.round(child.percentComplete)}%`}
-                </span>
+                <span className={ui.muted}>{Math.round(child.percentComplete)}%</span>
               </div>
               <p className={ui.historyLine}>
-                {child.isMilestone
-                  ? `Milestone on ${formatDate(child.start)}`
-                  : `${formatDate(child.start)} to ${formatDate(child.finish)}`}
+                {`${formatDate(child.start)} to ${formatDate(child.finish)}`}
                 {child.assigneeName ? `, ${child.assigneeName}` : ""}
               </p>
             </div>

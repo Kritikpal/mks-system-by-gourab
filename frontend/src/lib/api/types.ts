@@ -39,12 +39,21 @@ export interface Project {
   /** Vendors and engineers on the project. */
   memberCount: number;
   engineerName: string | null;
+  /** Agreement reference as written on the agreement; null when not entered. */
+  agreementNo: string | null;
+  /** "2023-09-11"; null when not entered. */
+  /** Amounts in crore; null when not entered. */
+  agreementAmountCr: number | null;
+  executedAmountCr: number | null;
 }
 
 export interface ProjectInput {
   title: string;
   startDate: string | null;
   status: ProjectStatus;
+  agreementNo: string | null;
+  agreementAmountCr: number | null;
+  executedAmountCr: number | null;
 }
 
 export interface Task {
@@ -55,7 +64,6 @@ export interface Task {
   name: string;
   notes: string | null;
   isSummary: boolean;
-  isMilestone: boolean;
   status: TaskStatus;
   priority: TaskPriority;
   /** The vendor who does the task. */
@@ -63,6 +71,8 @@ export interface Task {
   assigneeName: string | null;
   engineerId: number | null;
   engineerName: string | null;
+  /** The task that must finish before this one starts, in the same project. */
+  predecessorId: number | null;
   start: string | null;
   finish: string | null;
   durationDays: number | null;
@@ -101,13 +111,17 @@ export interface TaskNotification {
 export interface TaskInput {
   name: string;
   notes: string | null;
-  milestone: boolean;
   start: string | null;
   finish: string | null;
   qty: number;
   unit: string;
   priority: TaskPriority;
   status: TaskStatus;
+  /** Optional task of the same project that must finish first; null for none. Not used by summary tasks. */
+  predecessorId: number | null;
+  /** Edit only: when the work really started and finished. Null clears them. */
+  actualStart?: string | null;
+  actualFinish?: string | null;
 }
 
 /** A task's vendor and engineer; null clears either. Both must be on the project's team. */
@@ -236,6 +250,8 @@ export interface ProgressEntry {
   reviewRemark: string | null;
   applied: boolean;
   lastRemindedAt: string | null;
+  /** What the engineer approved; null until decided. Can be less than doneQty when only part was approved. */
+  approvedQty: number | null;
   attachments: { id: number; fileName: string; contentType: string | null; size: number }[];
 }
 
@@ -251,6 +267,13 @@ export interface TaskMatch {
   name: string;
   projectId: number;
   projectTitle: string;
+}
+
+/** Narrows a task search: one project, leaf tasks only, and one task left out. */
+export interface TaskSearchOptions {
+  projectId?: number;
+  leafOnly?: boolean;
+  excludeId?: number;
 }
 
 /** Email and delay alert rules for every project. Saving replaces all of them. */

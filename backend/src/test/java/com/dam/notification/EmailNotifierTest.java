@@ -59,7 +59,7 @@ class EmailNotifierTest {
         @SuppressWarnings("unchecked")
         ObjectProvider<JavaMailSender> provider = mock(ObjectProvider.class);
         when(provider.getIfAvailable()).thenReturn(sender);
-        return new EmailNotifier(new NotificationRepository(org.springframework.jdbc.core.simple.JdbcClient.create(db)), provider, templates, settings, enabled, "dam@example.com", "Prabaha");
+        return new EmailNotifier(new NotificationRepository(org.springframework.jdbc.core.simple.JdbcClient.create(db)), provider, templates, settings, enabled, "dam@example.com", "MKS");
     }
 
     private static JavaMailSender mailSender() throws MessagingException {

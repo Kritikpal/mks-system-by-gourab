@@ -5,11 +5,14 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Finds tasks across every project. ADMIN only, enforced by SecurityConfig. */
+/**
+ * Finds tasks by name or WBS number, at most 5 at a time. Across every project by default; projectId narrows it
+ * to one project, and with a projectId an empty q lists the project's first tasks. ADMIN only (SecurityConfig).
+ */
 @RestController
 public class TaskSearchController {
 
-    private static final int MAX_RESULTS = 8;
+    static final int MAX_RESULTS = 5;
 
     private final TaskRepository tasks;
 
@@ -18,8 +21,13 @@ public class TaskSearchController {
     }
 
     @GetMapping("/api/admin/tasks/search")
-    List<TaskMatch> search(@RequestParam String q) {
+    List<TaskMatch> search(@RequestParam String q, @RequestParam(required = false) Long projectId,
+            @RequestParam(defaultValue = "false") boolean leafOnly,
+            @RequestParam(required = false) Long excludeId) {
         String text = q.strip();
-        return text.isEmpty() ? List.of() : tasks.search(text, MAX_RESULTS);
+        if (text.isEmpty() && projectId == null) {
+            return List.of();
+        }
+        return tasks.search(text, projectId, leafOnly, excludeId, MAX_RESULTS);
     }
 }

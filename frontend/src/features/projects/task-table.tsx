@@ -1,9 +1,9 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, ChevronRight, Diamond } from "lucide-react";
+import { ChevronDown, ChevronRight } from "lucide-react";
 import Link from "next/link";
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { ColumnHeaders, type Column } from "@/components/common/column-headers";
 import { EmptyRow, ErrorRow, LoadingRows } from "@/components/common/data-states";
@@ -13,7 +13,7 @@ import { Table, TableBody, TableCell, TableRow } from "@/components/ui/table";
 import { ROUTES } from "@/config/routes";
 import { NotifyEngineerDialog } from "@/features/progress/notify-engineer-dialog";
 import { DeleteTaskDialog } from "@/features/projects/delete-task-dialog";
-import { GanttBar, GanttMonths } from "@/features/projects/gantt";
+import { GanttBar, GanttMonths, type GanttScroll } from "@/features/projects/gantt";
 import { PendingRequestDialog } from "@/features/projects/pending-request-dialog";
 import { TaskAssignDialog } from "@/features/projects/task-assign-dialog";
 import { TaskFormDialog, type TaskFormTarget } from "@/features/projects/task-form-dialog";
@@ -24,18 +24,32 @@ import { dayOf, type ScheduleWindow, scheduleWindow, todayInIndia } from "@/lib/
 import { buildTaskTree } from "@/lib/task-tree";
 import { ui } from "@/styles/classes";
 
-const COLUMNS = 7;
-const MONTHS_PER_STEP = 3;
+const COLUMNS = 8;
 
-function columnsOf(schedule: ScheduleWindow): Column[] {
+/** Fixed widths in pixels, so the table keeps its columns while the timeline scrolls sideways. */
+const WBS_WIDTH = 64;
+const TASK_WIDTH = 260;
+const START_WIDTH = 90;
+const FINISH_WIDTH = 110;
+const QUANTITY_WIDTH = 120;
+const ACTUAL_START_WIDTH = 100;
+const ACTUAL_FINISH_WIDTH = 110;
+const LEFT_COLUMNS_WIDTH =
+  WBS_WIDTH + TASK_WIDTH + START_WIDTH + FINISH_WIDTH + QUANTITY_WIDTH + ACTUAL_START_WIDTH + ACTUAL_FINISH_WIDTH;
+
+/** Width of the timeline shown at once; the rest is reached by scrolling the timeline itself. */
+const GANTT_VIEW_WIDTH = 420;
+
+function columnsOf(schedule: ScheduleWindow, scroll: GanttScroll): Column[] {
   return [
-    { label: "WBS", width: "5%" },
-    { label: "Task", width: "22%" },
-    { label: "Vendor / Engineer", width: "16%" },
-    { label: "Start", width: "6%" },
-    { label: "Finish", width: "9%" },
-    { label: "Quantity", width: "12%" },
-    { label: <GanttMonths schedule={schedule} />, width: "30%" },
+    { label: "WBS", width: `${WBS_WIDTH}px` },
+    { label: "Task", width: `${TASK_WIDTH}px` },
+    { label: "Planned Start", width: `${START_WIDTH}px` },
+    { label: "Planned Finish", width: `${FINISH_WIDTH}px` },
+    { label: "Quantity", width: `${QUANTITY_WIDTH}px` },
+    { label: "Actual start", width: `${ACTUAL_START_WIDTH}px` },
+    { label: "Actual finish", width: `${ACTUAL_FINISH_WIDTH}px` },
+    { label: <GanttMonths schedule={schedule} scroll={scroll} />, width: `${GANTT_VIEW_WIDTH}px` },
   ];
 }
 
@@ -58,7 +72,6 @@ export function TaskTable({ projectId }: { projectId: number }) {
   const [filter, setFilter] = useState("");
   const [collapsed, setCollapsed] = useState<ReadonlySet<number>>(new Set());
   const [selectedId, setSelectedId] = useState<number | null>(null);
-  const [monthShift, setMonthShift] = useState(0);
   const [viewing, setViewing] = useState<ProgressEntry | null>(null);
   const [notifying, setNotifying] = useState<ProgressEntry | null>(null);
 
@@ -67,7 +80,12 @@ export function TaskTable({ projectId }: { projectId: number }) {
   const daysLate = useMemo(() => new Map(delayed.data?.map((task) => [task.id, task.delayDays])), [delayed.data]);
   const todayText = todayInIndia();
   const today = dayOf(todayText) ?? 0;
-  const schedule = scheduleWindow(all, today, monthShift);
+  const schedule = scheduleWindow(all, today);
+  const ganttPosition = useRef<number | null>(null);
+  const ganttScroll: GanttScroll = {
+    position: ganttPosition,
+    startLeft: Math.max(0, (schedule.position(today) / 100) * schedule.width - GANTT_VIEW_WIDTH / 2),
+  };
   // A task that was collapsed may have lost its subtasks since.
   const hasCollapsed = [...collapsed].some((id) => tree.parents.has(id));
   const query = filter.trim().toLowerCase();
@@ -100,24 +118,6 @@ export function TaskTable({ projectId }: { projectId: number }) {
           onChange={(event) => setFilter(event.target.value)}
         />
         <div className={ui.legend}>
-          {schedule.hasEarlier ? (
-            <button
-              type="button"
-              className={ui.plainButton}
-              onClick={() => setMonthShift(monthShift - MONTHS_PER_STEP)}
-            >
-              Earlier months
-            </button>
-          ) : null}
-          {schedule.hasLater ? (
-            <button
-              type="button"
-              className={ui.plainButton}
-              onClick={() => setMonthShift(monthShift + MONTHS_PER_STEP)}
-            >
-              Later months
-            </button>
-          ) : null}
           <span className={ui.legendItem}>
             <span className={ui.legendDone} />
             Done
@@ -132,8 +132,8 @@ export function TaskTable({ projectId }: { projectId: number }) {
           </span>
         </div>
       </TaskActions>
-      <Table className={ui.taskTable}>
-        <ColumnHeaders columns={columnsOf(schedule)} />
+      <Table className={ui.taskTable} style={{ width: LEFT_COLUMNS_WIDTH + GANTT_VIEW_WIDTH, tableLayout: "fixed" }}>
+        <ColumnHeaders columns={columnsOf(schedule, ganttScroll)} />
         <TableBody>
           {tasks.isPending ? <LoadingRows columns={COLUMNS} /> : null}
           {tasks.isError ? <ErrorRow columns={COLUMNS} error={tasks.error} /> : null}
@@ -179,16 +179,15 @@ export function TaskTable({ projectId }: { projectId: number }) {
                   />
                 </div>
               </th>
-              <TableCell className={task.isMilestone ? ui.mutedCell : undefined}>
-                {task.isMilestone ? "Milestone" : task.isSummary ? null : <Assignees task={task} />}
-              </TableCell>
               <TableCell>{formatDayMonth(task.start)}</TableCell>
               <TableCell>
                 <Finish task={task} late={daysLate.get(task.id)} />
               </TableCell>
               <TableCell>{quantityOf(task)}</TableCell>
+              <TableCell>{task.isSummary ? null : formatDayMonth(task.actualStart)}</TableCell>
+              <TableCell>{task.isSummary ? null : formatDayMonth(task.actualFinish)}</TableCell>
               <TableCell className={ui.ganttCell}>
-                <GanttBar task={task} schedule={schedule} today={today} />
+                <GanttBar task={task} schedule={schedule} today={today} scroll={ganttScroll} />
               </TableCell>
             </TableRow>
           ))}
@@ -258,8 +257,6 @@ function TaskActions({ projectId, tasks, selected, children }: ActionsProps) {
       <div className={ui.panelBar}>
         <div className={ui.tools}>
           {expand}
-          {moveButton("Indent", place > 0, (task) => projectsApi.indentTask(projectId, task.id))}
-          {moveButton("Outdent", selected?.parentId != null, (task) => projectsApi.outdentTask(projectId, task.id))}
           {filter}
         </div>
         {legend}
@@ -284,18 +281,13 @@ function TaskActions({ projectId, tasks, selected, children }: ActionsProps) {
             <Button
               variant="outline"
               size="sm"
-              disabled={selected.isMilestone || selected.isSummary}
+              disabled={selected.isSummary}
               title={selected.isSummary ? "Assign its subtasks instead" : undefined}
               onClick={() => setAssigning(selected)}
             >
               Assign
             </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={selected.isMilestone}
-              onClick={() => setFormTarget({ mode: "create", parent: selected })}
-            >
+            <Button variant="outline" size="sm" onClick={() => setFormTarget({ mode: "create", parent: selected })}>
               Add subtask
             </Button>
             {moveButton("Move up", place > 0, (task) =>
@@ -324,16 +316,6 @@ function TaskActions({ projectId, tasks, selected, children }: ActionsProps) {
         onClose={() => setDeleting(null)}
       />
     </>
-  );
-}
-
-/** The vendor over the engineer; an unassigned one shows as a muted dash. */
-function Assignees({ task }: { task: Task }) {
-  return (
-    <div className={ui.stackTight}>
-      <span className={task.assigneeName ? undefined : ui.mutedSmall}>{task.assigneeName ?? "No vendor"}</span>
-      <span className={ui.mutedSmall}>{task.engineerName ?? "No engineer"}</span>
-    </div>
   );
 }
 
@@ -377,7 +359,6 @@ function TaskName({ projectId, task, isCollapsed, onToggle }: NameProps) {
           <Arrow className={ui.iconSm} />
         </button>
       ) : null}
-      {task.isMilestone ? <Diamond className={ui.milestoneIcon} aria-label="Milestone" /> : null}
       <Link href={ROUTES.projectTask(projectId, task.id)} className={ui.link}>
         {task.name}
       </Link>

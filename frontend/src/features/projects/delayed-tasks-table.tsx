@@ -31,11 +31,8 @@ const COLUMNS: Column[] = [
 ];
 const COLUMN_COUNT = COLUMNS.length + 1;
 
-/** "9 tasks and 2 milestones". */
 function describe(tasks: DelayedTask[]): string {
-  const milestones = tasks.filter((task) => task.isMilestone).length;
-  const work = plural(tasks.length - milestones, "task");
-  return milestones > 0 ? `${work} and ${plural(milestones, "milestone")}` : work;
+  return plural(tasks.length, "task");
 }
 
 /** What to know before sending a notice for these tasks. */
@@ -74,10 +71,8 @@ export function DelayedTasksTable({ project }: { project: Project }) {
   const shown = all
     .filter((task) => vendor === ALL_VENDORS || task.assigneeName === vendor)
     .sort((a, b) => b.delayDays - a.delayDays);
-  // Milestones have no vendor to write to.
-  const selectable = shown.filter((task) => !task.isMilestone);
-  const selection = useSelection(selectable.map((task) => task.id));
-  const selected = selectable.filter((task) => selection.has(task.id));
+  const selection = useSelection(shown.map((task) => task.id));
+  const selected = shown.filter((task) => selection.has(task.id));
 
   return (
     <>
@@ -144,15 +139,13 @@ export function DelayedTasksTable({ project }: { project: Project }) {
           {shown.map((task) => (
             <TableRow key={task.id}>
               <TableCell>
-                {task.isMilestone ? null : (
-                  <input
-                    type="checkbox"
-                    className={ui.tableCheckbox}
-                    aria-label={`Select ${task.name}`}
-                    checked={selection.has(task.id)}
-                    onChange={() => selection.toggle(task.id)}
-                  />
-                )}
+                <input
+                  type="checkbox"
+                  className={ui.tableCheckbox}
+                  aria-label={`Select ${task.name}`}
+                  checked={selection.has(task.id)}
+                  onChange={() => selection.toggle(task.id)}
+                />
               </TableCell>
               <TableCell className={ui.mutedCell}>{task.wbs}</TableCell>
               <th scope="row" className={ui.rowHeader}>
@@ -160,18 +153,14 @@ export function DelayedTasksTable({ project }: { project: Project }) {
                   {task.name}
                 </Link>
               </th>
-              <TableCell className={task.isMilestone ? ui.mutedCell : undefined}>
-                {task.isMilestone ? "Milestone" : task.assigneeName}
-              </TableCell>
+              <TableCell>{task.assigneeName}</TableCell>
               <TableCell>{formatDayMonth(task.finish)}</TableCell>
               <TableCell className={ui.badNumber}>{plural(task.delayDays, "day")}</TableCell>
               <TableCell>
-                {task.isMilestone ? null : (
-                  <div className={ui.planCell}>
-                    <PlanBar percent={task.percentComplete} />
-                    <span className={ui.planText}>{Math.round(task.percentComplete)}%</span>
-                  </div>
-                )}
+                <div className={ui.planCell}>
+                  <PlanBar percent={task.percentComplete} />
+                  <span className={ui.planText}>{Math.round(task.percentComplete)}%</span>
+                </div>
               </TableCell>
               <TableCell>{formatDayMonth(task.lastReportAt)}</TableCell>
               <TableCell>
@@ -183,7 +172,7 @@ export function DelayedTasksTable({ project }: { project: Project }) {
       </Table>
       <p className={ui.tableNote}>
         {shown.length === all.length ? `Showing all ${all.length}` : `Showing ${shown.length} of ${all.length}`}, longest
-        delay first. Milestones have no vendor, so no notice can be sent for them.
+        delay first.
       </p>
       <NotifyDelayDialog
         projectId={project.id}
@@ -203,5 +192,5 @@ function Notice({ task }: { task: DelayedTask }) {
   if (task.lastNoticeAt) {
     return `Sent ${formatDayMonth(task.lastNoticeAt)}`;
   }
-  return task.isMilestone ? null : <span className={`${ui.chip} ${ui.chipGrey}`}>Not sent</span>;
+  return <span className={`${ui.chip} ${ui.chipGrey}`}>Not sent</span>;
 }

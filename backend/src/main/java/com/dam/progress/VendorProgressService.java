@@ -45,7 +45,7 @@ class VendorProgressService {
         if (!progress.isMyProject(userId, projectId)) {
             throw ApiException.notFound("Project not found");
         }
-        return tasks.forProject(projectId);
+        return tasks.forVendor(projectId, userId);
     }
 
     /** Stays PENDING until an engineer approves it. */

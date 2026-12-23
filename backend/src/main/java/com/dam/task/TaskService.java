@@ -85,17 +85,19 @@ public class TaskService {
         lockProject(projectId);
         Task parent = null;
         if (request.parentId() != null) {
-            requireNotMilestone(projectId, request.parentId());
+            requireParent(projectId, request.parentId());
             parent = get(projectId, request.parentId());
             requireProgressCanMove(parent, request);
+            requireNoPredecessor(parent);
         }
         // A subtask given no dates starts with its parent's, so it never blanks the parent's schedule.
         boolean undated = request.start() == null && request.finish() == null && request.durationDays() == null;
         TaskDates dates = parent != null && undated
-                ? TaskDates.settle(parent.start(), request.milestone() ? null : parent.finish(), null, request.milestone())
-                : TaskDates.settle(request.start(), request.finish(), request.durationDays(), request.milestone());
+                ? TaskDates.settle(parent.start(), parent.finish(), null)
+                : TaskDates.settle(request.start(), request.finish(), request.durationDays());
+        requirePredecessor(projectId, null, request.predecessorId(), dates.start());
         long id = tasks.insert(projectId, request, dates, blankToNull(request.notes()));
-        if (parent != null && !parent.isSummary() && !request.milestone()) {
+        if (parent != null && !parent.isSummary()) {
             // The parent's first real subtask takes over its quantity, progress, reports, vendor and engineer.
             tasks.handOver(parent.id(), id);
         }
@@ -110,22 +112,24 @@ public class TaskService {
         TaskRepository.Current current = tasks.lockCurrent(projectId, taskId).orElseThrow(TaskService::notFound);
         String notes = blankToNull(request.notes());
         if (current.summary()) {
-            if (Boolean.TRUE.equals(request.milestone())) {
-                throw ApiException.conflict("A task with sub-tasks cannot be a milestone");
+            if (request.predecessorId() != null) {
+                throw ApiException.badRequest("A task with subtasks cannot have a predecessor");
             }
             tasks.updateSummary(taskId, request, notes);
             return get(projectId, taskId);
-        }
-        boolean milestone = request.milestone() != null ? request.milestone() : current.milestone();
-        if (milestone && !current.milestone() && tasks.countProgressUpdates(List.of(taskId)) > 0) {
-            throw ApiException.conflict("Vendors have reported progress on this task, so it cannot become a milestone");
         }
         LocalDateTime start = request.start() != null ? request.start() : current.start();
         // A new duration moves the finish; otherwise the finish given (or the current one) is kept.
         LocalDateTime finish = request.finish() != null ? request.finish()
                 : request.durationDays() != null ? null : current.finish();
-        TaskDates dates = TaskDates.settle(start, finish, request.durationDays(), milestone);
-        tasks.updateLeaf(taskId, request, notes, milestone, dates);
+        TaskDates dates = TaskDates.settle(start, finish, request.durationDays());
+        if (request.actualStart() != null && request.actualFinish() != null
+                && request.actualFinish().isBefore(request.actualStart())) {
+            throw ApiException.badRequest("The actual finish is before the actual start");
+        }
+        requirePredecessor(projectId, taskId, request.predecessorId(), dates.start());
+        requireDependentsStillFit(taskId, current.finish(), dates.finish());
+        tasks.updateLeaf(taskId, request, notes, dates);
         tree.refresh(projectId);
         return get(projectId, taskId);
     }
@@ -208,37 +212,82 @@ public class TaskService {
         }
     }
 
-    private void requireNotMilestone(long projectId, long parentId) {
-        boolean milestone = tasks.isMilestone(projectId, parentId)
-                .orElseThrow(() -> ApiException.badRequest("Parent task not found"));
-        if (milestone) {
-            throw ApiException.conflict("A milestone cannot have sub-tasks");
+    private void requireParent(long projectId, long parentId) {
+        if (tasks.find(projectId, parentId).isEmpty()) {
+            throw ApiException.badRequest("Parent task not found");
         }
     }
 
     /**
      * A task with progress hands it all to its first subtask, so that subtask must take the task's quantity
-     * (it is given none of its own) and cannot be a milestone, which holds no work.
+     * (it is given none of its own).
      */
     private void requireProgressCanMove(Task parent, TaskCreate request) {
         if (parent.isSummary()) {
             return;
         }
         boolean progressed = parent.doneQty().signum() > 0 || tasks.countProgressUpdates(List.of(parent.id())) > 0;
-        if (progressed && request.milestone()) {
-            throw ApiException.conflict("This task has progress; add a normal subtask first, which takes it over");
-        }
         if (progressed && request.qty() != null && request.qty().signum() > 0) {
             throw ApiException.conflict(
                     "This task has progress, which its first subtask takes over with its quantity; leave Quantity at 0");
         }
     }
 
-    /** Moving a task under another: a milestone has no sub-tasks, and a task with progress reports stays a leaf. */
+    /** Moving a task under another: a task with progress reports stays a leaf. */
     private void requireCanHaveChildren(long projectId, long parentId) {
-        requireNotMilestone(projectId, parentId);
+        requireParent(projectId, parentId);
         if (tasks.countProgressUpdates(List.of(parentId)) > 0) {
             throw ApiException.conflict("This task already has progress updates, so it cannot have sub-tasks");
+        }
+        requireNoPredecessor(get(projectId, parentId));
+    }
+
+    /** A task with subtasks has its dates rolled up, so it cannot keep a predecessor. */
+    private static void requireNoPredecessor(Task parent) {
+        if (parent.predecessorId() != null) {
+            throw ApiException.conflict("Remove the predecessor of \"" + parent.name() + "\" before giving it subtasks");
+        }
+    }
+
+    /**
+     * The predecessor must be a leaf of this project, must not make a loop, and the task may not start before it
+     * finishes. taskId is null for a task that does not exist yet; start may be null when the task is undated.
+     */
+    private void requirePredecessor(long projectId, Long taskId, Long predecessorId, LocalDateTime start) {
+        if (predecessorId == null) {
+            return;
+        }
+        Task predecessor = tasks.find(projectId, predecessorId)
+                .orElseThrow(() -> ApiException.badRequest("Predecessor task not found in this project"));
+        if (predecessor.isSummary()) {
+            throw ApiException.badRequest("A task with subtasks cannot be a predecessor");
+        }
+        if (taskId != null && tasks.predecessorChain(predecessorId).contains(taskId)) {
+            throw ApiException.conflict("That predecessor depends on this task, so the link would form a loop");
+        }
+        if (start != null && predecessor.finish() != null
+                && start.toLocalDate().isBefore(predecessor.finish().toLocalDate())) {
+            throw ApiException.badRequest("The start cannot be before the predecessor finishes on "
+                    + predecessor.finish().toLocalDate());
+        }
+    }
+
+    /**
+     * Moving a task's finish later must not put a dependent task's start before it. Finishing earlier is always fine.
+     */
+    private void requireDependentsStillFit(long taskId, LocalDateTime currentFinish, LocalDateTime newFinish) {
+        if (newFinish == null || (currentFinish != null
+                && !newFinish.toLocalDate().isAfter(currentFinish.toLocalDate()))) {
+            return;
+        }
+        List<String> blocked = tasks.dependents(taskId).stream()
+                .filter(dependent -> dependent.start() != null
+                        && dependent.start().toLocalDate().isBefore(newFinish.toLocalDate()))
+                .map(Task::name)
+                .toList();
+        if (!blocked.isEmpty()) {
+            throw ApiException.conflict("Finishing on " + newFinish.toLocalDate() + " would start " + String.join(", ", blocked)
+                    + " before this task finishes");
         }
     }
 
@@ -247,9 +296,6 @@ public class TaskService {
     Task assign(long projectId, long taskId, TaskAssign request) {
         lockProject(projectId);
         Task task = get(projectId, taskId);
-        if (task.isMilestone() && (request.vendorId() != null || request.engineerId() != null)) {
-            throw ApiException.conflict("A milestone has no vendor or engineer");
-        }
         if (task.isSummary()) {
             throw ApiException.conflict("A task with subtasks has no vendor or engineer; assign its subtasks");
         }

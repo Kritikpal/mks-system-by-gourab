@@ -12,7 +12,7 @@ function isActive(item: NavItem, pathname: string): boolean {
   return [item.href, ...(item.also ?? [])].some((href) => pathname === href || pathname.startsWith(`${href}/`));
 }
 
-export function AppSidebar() {
+export function AppSidebar({ open }: { open: boolean }) {
   const pathname = usePathname();
   const router = useRouter();
   const { user, logout } = useAuth();
@@ -23,7 +23,7 @@ export function AppSidebar() {
   }
 
   return (
-    <aside className={ui.menu}>
+    <aside className={open ? ui.menu : ui.menuHidden} aria-hidden={!open}>
       <Link href={ROUTES.projects} className={ui.menuBrand}>
         {APP_NAME}
       </Link>

@@ -138,20 +138,6 @@ class AdminTaskTreeApiTest {
     }
 
     @Test
-    void milestonesHaveNoDurationAndNoChildren() throws Exception {
-        signInWithNewProject();
-        long phase = create("{\"name\":\"Phase\"}");
-        long gate = create(("{\"name\":\"Gate\",\"parentId\":%d,\"milestone\":true,"
-                + "\"start\":\"2026-04-01T09:00:00\",\"finish\":\"2026-05-01T09:00:00\"}").formatted(phase));
-
-        send(get(url("")), null).andExpect(jsonPath("$[1].isMilestone").value(true))
-                .andExpect(jsonPath("$[1].finish").value("2026-04-01T09:00:00"))
-                .andExpect(jsonPath("$[1].durationDays").value(0.0));
-        send(post(url("")), "{\"name\":\"Under milestone\",\"parentId\":%d}".formatted(gate))
-                .andExpect(status().isConflict());
-    }
-
-    @Test
     void aTaskWithReportedProgressCannotTakeAMovedTask() throws Exception {
         signInWithNewProject();
         long leaf = create("{\"name\":\"Leaf\",\"qty\":10,\"unit\":\"Cum\"}");
@@ -202,8 +188,6 @@ class AdminTaskTreeApiTest {
         send(post(url("")), "{\"name\":\"T\"}").andExpect(status().isCreated())
                 .andExpect(jsonPath("$.assigneeName").value("Alpha Builders"))
                 .andExpect(jsonPath("$.engineerName").value("Er. Bose"));
-        send(post(url("")), "{\"name\":\"M\",\"milestone\":true}").andExpect(status().isCreated())
-                .andExpect(jsonPath("$.assigneeId").doesNotExist());
         assertEquals(0, db.queryForObject("SELECT count(*) FROM task WHERE project_id = ? AND name = 'Before the team' "
                 + "AND assignee_id IS NOT NULL", Integer.class, project));
     }
@@ -248,10 +232,8 @@ class AdminTaskTreeApiTest {
         db.update("INSERT INTO progress_update (user_id, task_id, percent_complete, done_qty, recorded_at) "
                 + "VALUES (?, ?, 10, 100, now())", vendor, parent); // still waiting for approval
 
-        // The subtask cannot take its own quantity or be a milestone: the progress would be lost.
+        // The subtask cannot take its own quantity: the progress would be lost.
         send(post(url("")), "{\"name\":\"Pit\",\"parentId\":%d,\"qty\":5}".formatted(parent))
-                .andExpect(status().isConflict());
-        send(post(url("")), "{\"name\":\"Dug\",\"parentId\":%d,\"milestone\":true}".formatted(parent))
                 .andExpect(status().isConflict());
         long child = create("{\"name\":\"Pit\",\"parentId\":%d}".formatted(parent));
 
@@ -264,58 +246,6 @@ class AdminTaskTreeApiTest {
         assertEquals(1, db.queryForObject("SELECT count(*) FROM progress_update WHERE task_id = ?", Integer.class, child));
         assertEquals(0, new java.math.BigDecimal("40").compareTo(db.queryForObject(
                 "SELECT percent_complete FROM task WHERE id = ?", java.math.BigDecimal.class, parent)));
-    }
-
-    @Test
-    void aMilestoneKeepsNoQuantityOrPeopleAndRecordsWhenItIsReached() throws Exception {
-        signInWithNewProject();
-        teamMember("Acme Ltd", "VENDOR");
-        long task = create("""
-                {"name":"Pour","start":"2027-01-01T08:00:00","finish":"2027-01-05T17:00:00","qty":40,"unit":"m3"}""");
-        String toMilestone = """
-                {"name":"Poured","milestone":true,"start":"2027-01-05T17:00:00","qty":40,"unit":"m3","status":"%s"}""";
-
-        send(put(url("/" + task)), toMilestone.formatted("COMPLETED")).andExpect(status().isOk());
-        Map<String, Object> row = db.queryForMap(
-                "SELECT qty, assignee_id, finish = start AS one_day, actual_finish FROM task WHERE id = ?", task);
-        assertEquals(0, ((java.math.BigDecimal) row.get("qty")).signum());
-        assertEquals(null, row.get("assignee_id"));
-        assertEquals(true, row.get("one_day"));
-        Object reached = row.get("actual_finish");
-        assertNotNull(reached);
-
-        send(put(url("/" + task)), toMilestone.formatted("COMPLETED")).andExpect(status().isOk());
-        assertEquals(reached, db.queryForObject("SELECT actual_finish FROM task WHERE id = ?", Object.class, task));
-
-        send(put(url("/" + task)), toMilestone.formatted("NOT_STARTED")).andExpect(status().isOk());
-        assertEquals(null, db.queryForObject("SELECT actual_finish FROM task WHERE id = ?", Object.class, task));
-    }
-
-    @Test
-    void aTaskWithReportsCannotBecomeAMilestone() throws Exception {
-        signInWithNewProject();
-        long vendor = teamMember("Acme Ltd", "VENDOR");
-        long task = create("{\"name\":\"Pour\",\"start\":\"2027-01-01T08:00:00\",\"qty\":40,\"unit\":\"m3\"}");
-        db.update("INSERT INTO progress_update (user_id, task_id, percent_complete, done_qty, recorded_at) "
-                + "VALUES (?, ?, 10, 4, now())", vendor, task);
-
-        send(put(url("/" + task)), """
-                {"name":"Pour","milestone":true,"start":"2027-01-01T08:00:00","qty":0,"unit":""}""")
-                .andExpect(status().isConflict());
-    }
-
-    @Test
-    void aCompletedMilestoneDoesNotCountAsWorkDone() throws Exception {
-        signInWithNewProject();
-        long parent = create("{\"name\":\"Phase\"}");
-        create("""
-                {"name":"Work","parentId":%d,"start":"2027-01-01T08:00:00","finish":"2027-01-10T17:00:00"}"""
-                .formatted(parent));
-        create("""
-                {"name":"Handover","parentId":%d,"milestone":true,"start":"2027-01-10T17:00:00","status":"COMPLETED"}"""
-                .formatted(parent));
-
-        assertEquals(0, db.queryForObject("SELECT percent_complete FROM task WHERE id = ?", Integer.class, parent));
     }
 
     @Test

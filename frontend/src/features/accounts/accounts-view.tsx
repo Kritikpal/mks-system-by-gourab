@@ -10,9 +10,8 @@ import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ROUTES } from "@/config/routes";
 import { AccountFormDialog } from "@/features/accounts/account-form-dialog";
-import { onTimeColor } from "@/features/projects/project-team";
 import { accountsApi, queryKeys } from "@/lib/api/endpoints";
-import type { Account, AccountKind, AccountSummary } from "@/lib/api/types";
+import type { Account, AccountKind } from "@/lib/api/types";
 import { EMPTY_VALUE } from "@/lib/format";
 import { ui } from "@/styles/classes";
 
@@ -33,14 +32,6 @@ type Props = {
   noun: string;
 };
 
-function OnTimeCell({ account }: { account: AccountSummary }) {
-  return account.onTimePercent === null ? (
-    <TableCell className={`${ui.numeric} ${ui.mutedCell}`}>No reports</TableCell>
-  ) : (
-    <TableCell className={onTimeColor(account.onTimePercent)}>{account.onTimePercent}%</TableCell>
-  );
-}
-
 export function AccountsView({ kind, noun }: Props) {
   const vendors = useQuery({ queryKey: queryKeys.accounts("vendors"), queryFn: () => accountsApi.list("vendors") });
   const engineers = useQuery({
@@ -52,8 +43,7 @@ export function AccountsView({ kind, noun }: Props) {
   const [filter, setFilter] = useState("");
   const shown = accounts.data?.filter((account) => matches(account, filter));
   const [creating, setCreating] = useState(false);
-  const vendorsShown = kind === "vendors";
-  const columns = vendorsShown ? 8 : 7;
+  const columns = 5;
   const [editing, setEditing] = useState<Account | null>(null);
 
   return (
@@ -94,9 +84,6 @@ export function AccountsView({ kind, noun }: Props) {
               <TableHead>Name</TableHead>
               <TableHead>Email</TableHead>
               <TableHead>Phone</TableHead>
-              <TableHead className={ui.numeric}>Projects</TableHead>
-              {vendorsShown ? <TableHead className={ui.numeric}>On time</TableHead> : null}
-              <TableHead className={ui.numeric}>Pending</TableHead>
               <TableHead>Status</TableHead>
               <TableHead className={ui.numeric}>Actions</TableHead>
             </TableRow>
@@ -113,9 +100,6 @@ export function AccountsView({ kind, noun }: Props) {
                 <TableCell className={ui.strong}>{account.name}</TableCell>
                 <TableCell>{account.email ?? EMPTY_VALUE}</TableCell>
                 <TableCell className={ui.noWrap}>{account.phone ?? EMPTY_VALUE}</TableCell>
-                <TableCell className={ui.numeric}>{account.projects}</TableCell>
-                {vendorsShown ? <OnTimeCell account={account} /> : null}
-                <TableCell className={ui.numeric}>{account.pending}</TableCell>
                 <TableCell>
                   <span className={`${ui.chip} ${account.active ? ui.chipGreen : ui.chipGrey}`}>
                     {account.active ? "Active" : "Inactive"}
@@ -131,7 +115,6 @@ export function AccountsView({ kind, noun }: Props) {
           </TableBody>
         </Table>
         <p className={ui.tableNote}>
-          {vendorsShown ? "On time is the share of reports sent by the due date over the last 30 days. " : ""}
           Inactive accounts cannot sign in.
         </p>
       </section>

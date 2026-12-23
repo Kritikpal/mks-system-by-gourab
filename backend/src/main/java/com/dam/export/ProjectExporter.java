@@ -31,7 +31,7 @@ import org.springframework.stereotype.Component;
 public class ProjectExporter {
 
     private record Row(long id, Long parentId, String wbs, String name, String notes, int outlineLevel,
-            boolean milestone, LocalDateTime start, LocalDateTime finish, BigDecimal durationDays,
+            LocalDateTime start, LocalDateTime finish, BigDecimal durationDays,
             BigDecimal percentComplete, BigDecimal qty, String unit, BigDecimal doneQty) {}
 
     /**
@@ -74,7 +74,6 @@ public class ProjectExporter {
             task.setName(row.name());
             task.setWBS(row.wbs());
             task.setNotes(row.notes());
-            task.setMilestone(row.milestone());
             task.setStart(row.start());
             task.setFinish(row.finish());
             if (row.durationDays() != null) {
@@ -92,12 +91,12 @@ public class ProjectExporter {
     /** Parents come before children: seq is the depth-first outline order. */
     private List<Row> rows(long projectId) {
         return db.query("""
-                SELECT id, parent_id, wbs, name, notes, outline_level, is_milestone, start, finish, duration_days,
+                SELECT id, parent_id, wbs, name, notes, outline_level, start, finish, duration_days,
                        percent_complete, qty, unit, done_qty
                 FROM task WHERE project_id = ? ORDER BY seq""",
                 (r, i) -> new Row(r.getLong("id"), r.getObject("parent_id", Long.class), r.getString("wbs"),
                         r.getString("name"), r.getString("notes"), r.getInt("outline_level"),
-                        r.getBoolean("is_milestone"), time(r.getTimestamp("start")), time(r.getTimestamp("finish")),
+                        time(r.getTimestamp("start")), time(r.getTimestamp("finish")),
                         r.getBigDecimal("duration_days"), r.getBigDecimal("percent_complete"), r.getBigDecimal("qty"),
                         r.getString("unit"), r.getBigDecimal("done_qty")),
                 projectId);

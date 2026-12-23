@@ -8,11 +8,7 @@ import java.time.temporal.ChronoUnit;
 /** Settles start, finish and duration (calendar days, both ends counted) from whichever were given. */
 record TaskDates(LocalDateTime start, LocalDateTime finish, BigDecimal days) {
 
-    static TaskDates settle(LocalDateTime start, LocalDateTime finish, BigDecimal days, boolean milestone) {
-        if (milestone) {
-            LocalDateTime at = start != null ? start : finish;
-            return new TaskDates(at, at, BigDecimal.ZERO);
-        }
+    static TaskDates settle(LocalDateTime start, LocalDateTime finish, BigDecimal days) {
         if (start != null && finish != null) {
             if (finish.isBefore(start)) {
                 throw ApiException.badRequest("The finish is before the start");

@@ -4,6 +4,7 @@ import { Loader2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { APP_NAME } from "@/config/env";
 import { ROUTES } from "@/config/routes";
@@ -49,20 +50,13 @@ export function LoginView() {
 
   return (
     <div className={ui.signIn}>
-      <div className={ui.signInAside}>
-        <div className={ui.signInBrand}>{APP_NAME}</div>
-        <div>
-          <p className={ui.signInHeadline}>Planned against actual, for every project.</p>
-          <p className={ui.signInText}>
-            Schedules, quantities and site progress reports in one place for the project office, engineers and vendors.
-          </p>
-        </div>
-        <div className={ui.signInHelp}>Need an account? Ask your project administrator.</div>
-      </div>
       <main className={ui.signInMain}>
+        <Card className="w-full max-w-100 p-8">
         <form onSubmit={handleSubmit} className={ui.signInForm}>
-          <div>
-            <h1 className={ui.pageTitle}>Sign in</h1>
+          <div className="flex flex-col items-center text-center">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/login-logo.png" alt={`${APP_NAME} logo`} className={ui.signInLogo} />
+            <h1 className={ui.pageTitle}>Mahanadi Kathajodi System</h1>
             <p className={ui.signInHint}>Use the email or phone number on your account.</p>
           </div>
           <div className={ui.signInField}>
@@ -104,6 +98,7 @@ export function LoginView() {
             Sign in
           </Button>
         </form>
+        </Card>
       </main>
     </div>
   );

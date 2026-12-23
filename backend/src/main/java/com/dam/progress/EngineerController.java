@@ -2,6 +2,7 @@ package com.dam.progress;
 
 import com.dam.common.CurrentUser;
 import com.dam.project.Project;
+import com.dam.task.Task;
 import jakarta.validation.Valid;
 import java.util.List;
 import org.springframework.http.ResponseEntity;
@@ -31,6 +32,12 @@ public class EngineerController {
         return review.projects(CurrentUser.id(token));
     }
 
+    /** The tasks of a project that are assigned to the engineer, in outline order. */
+    @GetMapping("/projects/{projectId}/tasks")
+    List<Task> assignedTasks(@AuthenticationPrincipal Jwt token, @PathVariable long projectId) {
+        return review.assignedTasks(CurrentUser.id(token), projectId);
+    }
+
     /** Newest first, at most 200. Filter by status (default: all) and project. */
     @GetMapping("/progress")
     List<ProgressEntry> list(@AuthenticationPrincipal Jwt token, @RequestParam(required = false) String status,
@@ -52,7 +59,8 @@ public class EngineerController {
     @PostMapping("/progress/{id}/approve")
     ProgressEntry approve(@AuthenticationPrincipal Jwt token, @PathVariable long id,
             @Valid @RequestBody(required = false) Approval request) {
-        return review.approve(CurrentUser.id(token), id, request == null ? null : request.remark());
+        return review.approve(CurrentUser.id(token), id, request == null ? null : request.approvedQty(),
+                request == null ? null : request.remark());
     }
 
     @PostMapping("/progress/{id}/reject")

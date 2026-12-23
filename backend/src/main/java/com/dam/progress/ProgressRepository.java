@@ -36,7 +36,8 @@ public class ProgressRepository {
                    p.percent_complete AS "percentComplete", p.actual_start AS "actualStart",
                    p.actual_finish AS "actualFinish", p.remark, p.recorded_at AS "recordedAt",
                    p.received_at AS "receivedAt", r.name AS "reviewedBy", p.reviewed_at AS "reviewedAt",
-                   p.review_remark AS "reviewRemark", p.applied, p.last_reminded_at AS "lastRemindedAt", NULL AS attachments
+                   p.review_remark AS "reviewRemark", p.applied, p.last_reminded_at AS "lastRemindedAt",
+                   p.approved_qty AS "approvedQty", NULL AS attachments
             FROM progress_update p JOIN task t ON t.id = p.task_id JOIN project pr ON pr.id = t.project_id
                  JOIN app_user u ON u.id = p.user_id LEFT JOIN app_user r ON r.id = p.reviewed_by
             """;
@@ -206,12 +207,28 @@ public class ProgressRepository {
                 .single();
     }
 
-    void review(long id, long reviewerId, String status, String remark, boolean applied) {
+    void review(long id, long reviewerId, String status, String remark, boolean applied, BigDecimal approvedQty) {
         db.sql("""
                 UPDATE progress_update SET status = :status, reviewed_by = :by, reviewed_at = now(),
-                       review_remark = :remark, applied = :applied WHERE id = :id""")
+                       review_remark = :remark, applied = :applied, approved_qty = :approved WHERE id = :id""")
                 .param("status", status).param("by", reviewerId).param("remark", remark).param("applied", applied)
-                .param("id", id).update();
+                .param("approved", approvedQty).param("id", id).update();
+    }
+
+    /**
+     * Records the part of a report that was not approved as its own REJECTED row, so the history shows it. It is
+     * copied from the report (same vendor, task, dates and due date) and is never applied to the task.
+     */
+    void insertRejectedRemainder(long reportId, long reviewerId, BigDecimal doneQty, BigDecimal percent, String remark) {
+        db.sql("""
+                INSERT INTO progress_update
+                    (user_id, task_id, done_qty, percent_complete, actual_start, actual_finish, remark, recorded_at,
+                     due_date, status, reviewed_by, reviewed_at, review_remark, applied, approved_qty)
+                SELECT user_id, task_id, :done, :pct, actual_start, actual_finish, remark, recorded_at, due_date,
+                       'REJECTED', :by, now(), :remark, false, 0
+                FROM progress_update WHERE id = :id""")
+                .param("done", doneQty).param("pct", percent).param("by", reviewerId).param("remark", remark)
+                .param("id", reportId).update();
     }
 
     /** Adds the approved quantity to the task and records its actual dates. The planned start and finish never change. */

@@ -1,4 +1,4 @@
 /** Base URL of the backend API. Set NEXT_PUBLIC_API_URL to change it. */
 export const API_URL: string = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:9090";
 // export const API_URL: string = process.env.NEXT_PUBLIC_API_URL ?? "https://c31lrkfk-8080.inc1.devtunnels.ms";
-export const APP_NAME = "Prabaha";
+export const APP_NAME = "MKS";

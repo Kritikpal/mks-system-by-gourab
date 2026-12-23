@@ -57,7 +57,6 @@ type Props = {
 
 export function ProjectTeam({ projectId, tasks, onChangeTeam }: Props) {
   const team = useQuery({ queryKey: queryKeys.team(projectId), queryFn: () => projectsApi.team(projectId) });
-  const milestones = tasks.filter((task) => task.isMilestone).length;
 
   function pendingLink(count: number) {
     return count === 0 ? (
@@ -115,9 +114,6 @@ export function ProjectTeam({ projectId, tasks, onChangeTeam }: Props) {
       <p className={ui.tableNote}>
         Figures are for this project only. Decided counts approvals and rejections in the last 30 days. On time is the share
         of reports sent by the due date over the last 30 days.
-        {milestones > 0
-          ? ` ${milestones} of the ${plural(tasks.length, "task")} ${milestones === 1 ? "is a milestone" : "are milestones"} with no vendor.`
-          : ""}
       </p>
     </>
   );

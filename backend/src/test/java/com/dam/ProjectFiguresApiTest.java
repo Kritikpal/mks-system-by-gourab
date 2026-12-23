@@ -50,14 +50,14 @@ class ProjectFiguresApiTest {
     }
 
     /** A leaf from one day to another, counted from today. */
-    private long task(long project, int from, int to, int qty, int percent, String status, boolean milestone) {
+    private long task(long project, int from, int to, int qty, int percent, String status) {
         var today = IndiaTime.today();
         return db.queryForObject("""
                 INSERT INTO task (project_id, name, start, finish, duration_days, qty, done_qty, percent_complete,
-                                  status, is_milestone)
-                VALUES (?, 't', ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id""", Long.class, project,
+                                  status)
+                VALUES (?, 't', ?, ?, ?, ?, ?, ?, ?) RETURNING id""", Long.class, project,
                 today.plusDays(from).atStartOfDay(), today.plusDays(to).atStartOfDay(), to - from + 1, qty,
-                qty * percent / 100, percent, status, milestone);
+                qty * percent / 100, percent, status);
     }
 
     private long member(long project, String role, String name, boolean lead) {
@@ -71,9 +71,8 @@ class ProjectFiguresApiTest {
     @Test
     void comparesTheWorkDoneWithTheWorkPlannedToDate() throws Exception {
         long project = project("ACTIVE");
-        long late = task(project, -30, -21, 100, 50, "IN_PROGRESS", false); // 10 days, planned 100, done 50
-        task(project, -15, 14, 200, 20, "IN_PROGRESS", false);              // 30 days, planned 50, done 20
-        task(project, -5, -5, 0, 0, "NOT_STARTED", true);                   // milestone: late, but not work
+        long late = task(project, -30, -21, 100, 50, "IN_PROGRESS"); // 10 days, planned 100, done 50
+        task(project, -15, 14, 200, 20, "IN_PROGRESS");              // 30 days, planned 50, done 20
         db.update("INSERT INTO task (project_id, name, is_summary, percent_complete) VALUES (?, 's', true, 99)", project);
         long vendor = member(project, "VENDOR", "Vendor", false);
         member(project, "ENGINEER", "Asha", false);
@@ -88,16 +87,15 @@ class ProjectFiguresApiTest {
                 .andExpect(jsonPath("$.plannedPercent").value(63))   // (10 * 100 + 30 * 50) / 40 = 62.5
                 .andExpect(jsonPath("$.quantityPercent").value(35))
                 .andExpect(jsonPath("$.health").value("DELAYED"))
-                .andExpect(jsonPath("$.taskCount").value(4))
-                .andExpect(jsonPath("$.delayedCount").value(2))
+                .andExpect(jsonPath("$.taskCount").value(3))
+                .andExpect(jsonPath("$.delayedCount").value(1))
                 .andExpect(jsonPath("$.pendingCount").value(1))
                 .andExpect(jsonPath("$.memberCount").value(3))
                 .andExpect(jsonPath("$.engineerName").value("Lead"));
         // An alert that reached nobody is not a notice.
         read("/api/admin/projects/" + project + "/delayed-tasks")
                 .andExpect(jsonPath("$[0].lastReportAt").exists())
-                .andExpect(jsonPath("$[0].lastNoticeAt").isEmpty())
-                .andExpect(jsonPath("$[1].lastReportAt").isEmpty());
+                .andExpect(jsonPath("$[0].lastNoticeAt").isEmpty());
         db.update("UPDATE task_notification SET recipient_count = 1 WHERE task_id = ?", late);
         read("/api/admin/projects/" + project + "/delayed-tasks").andExpect(jsonPath("$[0].lastNoticeAt").exists());
     }
@@ -109,7 +107,7 @@ class ProjectFiguresApiTest {
         long quiet = member(project, "VENDOR", "Zed", false);
         long other = member(project, "ENGINEER", "Asha", false);
         long lead = member(project, "ENGINEER", "Lead", true);
-        long task = task(project, -30, -5, 100, 50, "IN_PROGRESS", false);
+        long task = task(project, -30, -5, 100, 50, "IN_PROGRESS");
         db.update("UPDATE task SET assignee_id = ? WHERE id = ?", vendor, task);
         String report = """
                 INSERT INTO progress_update (user_id, task_id, percent_complete, recorded_at, received_at, due_date,
@@ -165,7 +163,7 @@ class ProjectFiguresApiTest {
                 .andExpect(jsonPath("$.quantityPercent").isEmpty());
 
         long project = project("ACTIVE");
-        long task = task(project, -50, 49, 100, 48, "IN_PROGRESS", false); // planned 50
+        long task = task(project, -50, 49, 100, 48, "IN_PROGRESS"); // planned 50
         String url = "/api/admin/projects/" + project;
         read(url).andExpect(jsonPath("$.health").value("ON_TRACK"));
         db.update("UPDATE task SET percent_complete = 47 WHERE id = ?", task);

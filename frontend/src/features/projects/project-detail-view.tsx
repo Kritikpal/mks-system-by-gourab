@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { Info } from "lucide-react";
+import { ChevronDown, Info } from "lucide-react";
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import { useState, type ReactNode } from "react";
@@ -20,7 +20,7 @@ import { TaskFormDialog } from "@/features/projects/task-form-dialog";
 import { TaskTable } from "@/features/projects/task-table";
 import { projectsApi, queryKeys } from "@/lib/api/endpoints";
 import type { Project } from "@/lib/api/types";
-import { EMPTY_VALUE, errorMessage, formatDate } from "@/lib/format";
+import { crore, errorMessage, formatDate } from "@/lib/format";
 import { ui } from "@/styles/classes";
 
 type Tab = "tasks" | "delayed" | "approvals" | "team";
@@ -39,7 +39,7 @@ export function ProjectDetailView() {
   const requestedTab = useSearchParams().get("tab");
   const enabled = Number.isFinite(id);
   const project = useQuery({ queryKey: queryKeys.project(id), queryFn: () => projectsApi.get(id), enabled });
-  // The Tasks tab shows this list; the other tabs read units and milestones from it.
+  // The Tasks tab shows this list; the other tabs read units from it.
   const tasks = useQuery({ queryKey: queryKeys.tasks(id), queryFn: () => projectsApi.tasks(id), enabled });
   const [assigning, setAssigning] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -82,6 +82,13 @@ export function ProjectDetailView() {
             <h1 className={ui.pageTitle}>{data.title}</h1>
             <StatusChip status={data.status} />
           </div>
+          {data.agreementNo || data.startDate ? (
+            <p className={ui.muted}>
+              {data.agreementNo ? `Agreement ${data.agreementNo}` : null}
+              {data.agreementNo && data.startDate ? " · " : null}
+              {data.startDate ? `Commenced ${formatDate(data.startDate)}` : null}
+            </p>
+          ) : null}
           <div className={ui.tools}>
             <Button variant="outline" onClick={() => setEditing(true)}>
               Edit project
@@ -132,41 +139,49 @@ function ProgressHelp({ project }: { project: Project }) {
       </TooltipTrigger>
       <TooltipContent side="bottom" className={ui.helpTip}>
         <strong>Done {project.percent}%</strong>
-        <code className={ui.helpFormula}>Σ (task days × % done) ÷ Σ task days</code>
-        <span>Longer tasks count more.</span>
-        <strong className={ui.helpGap}>Planned {project.plannedPercent}%</strong>
-        <code className={ui.helpFormula}>Σ (task days × % of time passed) ÷ Σ task days</code>
-        <span>Where the work should be today.</span>
-        <span className={ui.helpGap}>Bar: fill is done, marker is planned.</span>
+        <code className={ui.helpFormula}>Σ (each task's done qty ÷ qty) ÷ number of tasks</code>
+        <span>Quantity based. Days do not count. A task without a quantity is 100% once completed.</span>
       </TooltipContent>
     </Tooltip>
   );
 }
 
 function ProjectFigures({ project }: { project: Project }) {
+  const [isOpen, setOpen] = useState(false);
   return (
     <section className={ui.panel} aria-label="Summary">
-      <dl className={ui.figures}>
-        <div className={ui.figureWide}>
-          <dt className={ui.figureLabelRow}>
+      <div className={ui.summaryHead}>
+        <div className={ui.summaryProgress}>
+          <div className={ui.figureLabelRow}>
             Progress
             <ProgressHelp project={project} />
-          </dt>
-          <dd className={ui.figureValue}>
-            {project.percent}% <span className={ui.figureNote}>of {project.plannedPercent}% planned to date</span>
-          </dd>
-          <dd className={ui.figureBar}>
-            <PlanBar percent={project.percent} planned={project.plannedPercent} />
-          </dd>
+          </div>
+          <p className={ui.figureValue}>{project.percent}%</p>
+          <div className={ui.figureBar}>
+            <PlanBar percent={project.percent} />
+          </div>
         </div>
-        <Figure label="Delayed tasks">
-          {project.delayedCount} <span className={ui.figureNote}>of {project.taskCount}</span>
-        </Figure>
-        <Figure label="Quantity done">
-          {project.quantityPercent === null ? EMPTY_VALUE : `${project.quantityPercent}%`}
-        </Figure>
-        <Figure label="Planned finish">{formatDate(project.finishDate)}</Figure>
-      </dl>
+        <Button
+          variant="outline"
+          size="sm"
+          aria-expanded={isOpen}
+          aria-controls="project-figures"
+          onClick={() => setOpen((open) => !open)}
+        >
+          {isOpen ? "Hide details" : "Show details"}
+          <ChevronDown aria-hidden="true" className={isOpen ? ui.chevronOpen : undefined} />
+        </Button>
+      </div>
+      {isOpen ? (
+        <dl id="project-figures" className={`${ui.figures} border-t`}>
+          <Figure label="Delayed tasks">
+            {project.delayedCount} <span className={ui.figureNote}>of {project.taskCount}</span>
+          </Figure>
+          <Figure label="Planned finish">{formatDate(project.finishDate)}</Figure>
+          <Figure label="Agreement amount">{crore(project.agreementAmountCr)}</Figure>
+          <Figure label="Executed amount">{crore(project.executedAmountCr)}</Figure>
+        </dl>
+      ) : null}
     </section>
   );
 }

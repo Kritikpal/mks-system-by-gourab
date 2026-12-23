@@ -23,8 +23,7 @@ class TaskTreeTest {
 
     /** parent 0 means top level. */
     private static Node node(long id, long parent, int position, Integer start, Integer finish) {
-        return new Node(id, parent == 0 ? null : parent, position, start == null ? null : day(start), finish == null ? null : day(finish),
-                false);
+        return new Node(id, parent == 0 ? null : parent, position, start == null ? null : day(start), finish == null ? null : day(finish));
     }
 
     private static Map<Long, Layout> byId(List<Layout> layout) {

@@ -23,6 +23,7 @@ import type {
   Task,
   TaskAssignInput,
   TaskCreateInput,
+  TaskSearchOptions,
   TaskInput,
   TaskMatch,
   TaskNotification,
@@ -42,6 +43,8 @@ export const queryKeys = {
   accounts: (kind: AccountKind) => ["accounts", kind] as const,
   settings: ["settings"] as const,
   taskSearch: (text: string) => ["task-search", text] as const,
+  taskPicker: (projectId: number, text: string, leafOnly: boolean, excludeId?: number) =>
+    ["task-picker", projectId, text, leafOnly, excludeId ?? null] as const,
   progress: (status?: ProgressStatus, projectId?: number) =>
     ["progress", status ?? "ALL", projectId ?? "ALL"] as const,
 };
@@ -83,14 +86,16 @@ export const projectsApi = {
     apiSend<void>("DELETE", `/api/admin/projects/${projectId}/tasks/${taskId}${force ? "?force=true" : ""}`),
   moveTask: (projectId: number, taskId: number, parentId: number | null, position: number) =>
     apiSend<Task>("POST", `/api/admin/projects/${projectId}/tasks/${taskId}/move`, { parentId, position }),
-  indentTask: (projectId: number, taskId: number) =>
-    apiSend<Task>("POST", `/api/admin/projects/${projectId}/tasks/${taskId}/indent`),
-  outdentTask: (projectId: number, taskId: number) =>
-    apiSend<Task>("POST", `/api/admin/projects/${projectId}/tasks/${taskId}/outdent`),
   /** "xml" is the MS Project file, "xlsx" an Excel workbook. */
   exportSchedule: ({ project, format }: { project: Project; format: "xml" | "xlsx" }) =>
     apiDownload(`/api/admin/projects/${project.id}/export?format=${format}`, `${project.title}.${format}`),
-  searchTasks: (text: string) => apiGet<TaskMatch[]>(`/api/admin/tasks/search?q=${encodeURIComponent(text)}`),
+  searchTasks: (text: string, options: TaskSearchOptions = {}) => {
+    const params = new URLSearchParams({ q: text });
+    if (options.projectId !== undefined) params.set("projectId", String(options.projectId));
+    if (options.leafOnly) params.set("leafOnly", "true");
+    if (options.excludeId !== undefined) params.set("excludeId", String(options.excludeId));
+    return apiGet<TaskMatch[]>(`/api/admin/tasks/search?${params}`);
+  },
   assignments: (id: number) => apiGet<Assignments>(`/api/admin/projects/${id}/assignments`),
   team: (id: number) => apiGet<Team>(`/api/admin/projects/${id}/team`),
   assign: (id: number, input: AssignmentsInput) =>

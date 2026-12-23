@@ -185,7 +185,7 @@ export function ProjectsView() {
         <div className={ui.panelFooter}>
           <span className={ui.noteText}>
             {matching.length > 0 ? `Showing ${from + 1} to ${from + shown.length} of ${matching.length}. ` : ""}
-            Bar shows actual, marker shows planned to date.
+            Bar shows the share of work done, by quantity.
           </span>
           <div className={ui.tools}>
             <Button variant="outline" size="sm" disabled={current === 0} onClick={() => setPage(current - 1)}>
@@ -219,9 +219,9 @@ function ProjectProgress({ project }: { project: Project }) {
   const notStarted = project.health === "NOT_STARTED";
   return (
     <div className={ui.planCell}>
-      <PlanBar percent={project.percent} planned={notStarted ? undefined : project.plannedPercent} />
+      <PlanBar percent={project.percent} />
       <span className={ui.planText}>
-        {notStarted ? "Not started" : `${project.percent}% of ${project.plannedPercent}%`}
+        {notStarted ? "Not started" : `${project.percent}%`}
       </span>
     </div>
   );

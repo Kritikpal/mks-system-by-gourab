@@ -1,6 +1,7 @@
 package com.dam.project;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 /**
@@ -12,7 +13,8 @@ import java.time.LocalDateTime;
  */
 public record ProjectSummary(long id, String title, String status, LocalDateTime startDate, LocalDateTime finishDate,
         long taskCount, long delayedCount, int percent, int plannedPercent, Integer quantityPercent,
-        long pendingCount, long memberCount, String engineerName) {
+        long pendingCount, long memberCount, String engineerName, String agreementNo,
+        BigDecimal agreementAmountCr, BigDecimal executedAmountCr) {
 
     /** Points behind plan from which a project is at risk, and from which it is delayed. */
     private static final int AT_RISK = 3;
