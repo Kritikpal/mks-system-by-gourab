@@ -29,13 +29,8 @@ jobs:
     runs-on: ubuntu-latest
     environment: production
     steps:
-      - name: Install SSH key
-        env:
-          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
-        run: |
-          mkdir -p ~/.ssh
-          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
-          chmod 600 ~/.ssh/deploy_key
+      - name: Install sshpass
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq sshpass
 
       - name: Trust the server
         env:
@@ -47,8 +42,11 @@ jobs:
         env:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_PASSWORD: ${{ secrets.DEPLOY_SSH_KEY }}
           DEPLOY_PORT: ${{ secrets.DEPLOY_PORT || '22' }}
           DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
         run: |
-          ssh -i ~/.ssh/deploy_key -p "$DEPLOY_PORT" "$DEPLOY_USER@$DEPLOY_HOST" \
+          SSHPASS="$DEPLOY_PASSWORD" sshpass -e ssh -p "$DEPLOY_PORT" \
+            -o PubkeyAuthentication=no -o PreferredAuthentications=password \
+            "$DEPLOY_USER@$DEPLOY_HOST" \
             "set -e; cd \"$DEPLOY_PATH\"; git pull --ff-only origin main; sudo -n docker compose up -d --build; sudo -n docker image prune -f; sudo -n docker compose ps"
