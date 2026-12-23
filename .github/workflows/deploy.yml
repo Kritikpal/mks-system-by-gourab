@@ -51,4 +51,4 @@ jobs:
           DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
         run: |
           ssh -i ~/.ssh/deploy_key -p "$DEPLOY_PORT" "$DEPLOY_USER@$DEPLOY_HOST" \
-            "set -e; cd \"$DEPLOY_PATH\"; git pull --ff-only origin main; docker compose up -d --build; docker image prune -f; docker compose ps"
+            "set -e; cd \"$DEPLOY_PATH\"; git pull --ff-only origin main; sudo -n docker compose up -d --build; sudo -n docker image prune -f; sudo -n docker compose ps"

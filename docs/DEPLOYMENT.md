@@ -27,7 +27,17 @@ nano .env          # fill in every value; see below
 docker compose up -d --build
 ```
 
-The deploy user must be able to run `docker` without sudo (`sudo usermod -aG docker <user>`).
+The deploy user runs Docker with `sudo -n` (no password prompt). Allow only Docker for that user:
+
+```bash
+sudo visudo -f /etc/sudoers.d/mks-deploy
+```
+
+Add this line, replacing `deploy` with your SSH user (check the path with `which docker`):
+
+```
+deploy ALL=(root) NOPASSWD: /usr/bin/docker
+```
 If the repository is private, give the server a read-only deploy key for GitHub.
 
 Values to set in `.env`:
