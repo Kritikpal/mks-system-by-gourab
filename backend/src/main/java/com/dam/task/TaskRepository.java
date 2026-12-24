@@ -22,7 +22,7 @@ public class TaskRepository {
 
     /** Selects every {@link Task} component from task t; append WHERE and ORDER BY (t.seq is the outline order). */
     private static final String SELECT = """
-            SELECT t.id, t.parent_id AS "parentId", t.wbs, t.outline_level AS "outlineLevel", t.name, t.notes,
+            SELECT t.id, t.parent_id AS "parentId", pt.name AS "parentName", t.wbs, t.outline_level AS "outlineLevel", t.name, t.notes,
                    t.is_summary AS "isSummary", t.status, t.priority,
                    t.assignee_id AS "assigneeId", a.name AS "assigneeName",
                    t.engineer_id AS "engineerId", e.name AS "engineerName", t.start, t.finish,
@@ -31,6 +31,7 @@ public class TaskRepository {
                    t.actual_start AS "actualStart", t.actual_finish AS "actualFinish",
                    t.notify_count AS "notifyCount", t.predecessor_id AS "predecessorId"
             FROM task t LEFT JOIN app_user a ON a.id = t.assignee_id LEFT JOIN app_user e ON e.id = t.engineer_id
+                 LEFT JOIN task pt ON pt.id = t.parent_id
             """;
 
     /** The condition of {@link Task#isDelayed} on task t, with the parameters today and after. */
