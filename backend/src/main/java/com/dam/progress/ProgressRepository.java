@@ -231,10 +231,18 @@ public class ProgressRepository {
                 .param("id", reportId).update();
     }
 
-    /** Adds the approved quantity to the task and records its actual dates. The planned start and finish never change. */
+    /**
+     * Adds the approved quantity to the task. The actual start is set once, by the first approved update that has one.
+     * The actual finish is set only when this approval brings the task to its full quantity (100%), using the finish
+     * date sent with that update. Until then the finish date stays in the progress log only.
+     * The planned start and finish never change.
+     */
     void applyToTask(long taskId, BigDecimal doneQty, LocalDateTime actualStart, LocalDateTime actualFinish) {
         db.sql("""
-                UPDATE task SET done_qty = done_qty + :done, actual_start = :start, actual_finish = :finish,
+                UPDATE task SET done_qty = done_qty + :done,
+                       actual_start = COALESCE(actual_start, :start),
+                       actual_finish = CASE WHEN done_qty + :done >= qty THEN COALESCE(:finish, actual_finish)
+                                            ELSE actual_finish END,
                        progress_source = 'MOBILE', progress_updated_at = now()
                 WHERE id = :id""")
                 .param("done", doneQty).param("start", actualStart).param("finish", actualFinish).param("id", taskId).update();

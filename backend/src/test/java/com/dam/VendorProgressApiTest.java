@@ -205,11 +205,16 @@ class VendorProgressApiTest {
         // Checked against the actual start, not the planned one, which is earlier.
         report(vendorToken, leaf, "{\"doneQty\":60,\"actualFinish\":\"2026-01-25T17:00:00\"}")
                 .andExpect(status().isBadRequest());
-        // A later report without a start keeps the one already recorded.
-        int last = JsonPath.read(report(vendorToken, leaf, "{\"doneQty\":60,\"actualFinish\":\"2026-02-09T17:00:00\"}")
+        // A later report without a start keeps the one already recorded; the finish stays in the log until 100%.
+        int middle = JsonPath.read(report(vendorToken, leaf, "{\"doneQty\":20,\"actualFinish\":\"2026-02-09T17:00:00\"}")
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString(), "$.id");
+        decide(engineerToken, middle, "approve", "{}").andExpect(status().isOk());
+        assertDates(leaf, "2026-01-10 00:00:00", "2026-01-20 00:00:00", "2026-02-01 08:00:00", null);
+        // The update that reaches 100% stores its finish date on the task.
+        int last = JsonPath.read(report(vendorToken, leaf, "{\"doneQty\":40,\"actualFinish\":\"2026-02-15T17:00:00\"}")
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString(), "$.id");
         decide(engineerToken, last, "approve", "{}").andExpect(status().isOk());
-        assertDates(leaf, "2026-01-10 00:00:00", "2026-01-20 00:00:00", "2026-02-01 08:00:00", "2026-02-09 17:00:00");
+        assertDates(leaf, "2026-01-10 00:00:00", "2026-01-20 00:00:00", "2026-02-01 08:00:00", "2026-02-15 17:00:00");
         assertEquals("2026-01-20 00:00:00",
                 db.queryForObject("SELECT finish_date::text FROM project WHERE id = ?", String.class, project));
     }
