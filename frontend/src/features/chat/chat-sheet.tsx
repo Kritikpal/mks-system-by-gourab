@@ -6,14 +6,22 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
+import { ChatBlockCard } from "@/features/chat/chat-blocks";
 import { chatApi, type ChatTurn } from "@/lib/api/endpoints";
 import { errorMessage } from "@/lib/format";
 import { ui } from "@/styles/classes";
 
 const MAX_HISTORY = 20;
+const STARTERS = [
+  "Which projects are behind plan?",
+  "What is waiting for approval?",
+  "Which vendors send their reports late?",
+  "How far along is each project?",
+];
 
 /** Read-only assistant for admins. Earlier turns are sent with each question; nothing is stored on the server. */
 export function ChatSheet() {
+  const [isOpen, setIsOpen] = useState(false);
   const [turns, setTurns] = useState<ChatTurn[]>([]);
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -21,7 +29,7 @@ export function ChatSheet() {
 
   const ask = useMutation({
     mutationFn: (message: string) => chatApi.ask(message, turns.slice(-MAX_HISTORY)),
-    onSuccess: (answer) => setTurns((previous) => [...previous, { role: "assistant", text: answer.reply }]),
+    onSuccess: (answer) => setTurns((previous) => [...previous, { role: "assistant", text: answer.reply, blocks: answer.blocks }]),
     onError: (failure) => setError(errorMessage(failure)),
   });
 
@@ -29,9 +37,8 @@ export function ChatSheet() {
     end.current?.scrollIntoView({ block: "end" });
   }, [turns, ask.isPending]);
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const message = draft.trim();
+  function send(text: string) {
+    const message = text.trim();
     if (!message || ask.isPending) {
       return;
     }
@@ -41,8 +48,13 @@ export function ChatSheet() {
     setTurns((previous) => [...previous, { role: "user", text: message }]);
   }
 
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    send(draft);
+  }
+
   return (
-    <Sheet>
+    <Sheet open={isOpen} onOpenChange={setIsOpen}>
       <SheetTrigger render={<Button variant="outline" className={ui.topButton} />}>
         Ask assistant
       </SheetTrigger>
@@ -52,11 +64,29 @@ export function ChatSheet() {
           <SheetDescription>Delays, pending approvals, progress. It can read your data but not change it.</SheetDescription>
         </SheetHeader>
         <div className={ui.chatLog}>
-          {turns.map((turn, index) => (
-            <p key={index} className={turn.role === "user" ? ui.chatUser : ui.chatBot}>
-              {turn.text}
-            </p>
-          ))}
+          {turns.length === 0 ? (
+            <div className={ui.chatStarters}>
+              {STARTERS.map((question) => (
+                <button key={question} type="button" className={ui.chatStarter} onClick={() => send(question)}>
+                  {question}
+                </button>
+              ))}
+            </div>
+          ) : null}
+          {turns.map((turn, index) =>
+            turn.role === "user" ? (
+              <p key={index} className={ui.chatUser}>
+                {turn.text}
+              </p>
+            ) : (
+              <div key={index} className={ui.chatAnswer}>
+                <p className={ui.chatBot}>{turn.text}</p>
+                {turn.blocks?.map((block, at) => (
+                  <ChatBlockCard key={at} block={block} onNavigate={() => setIsOpen(false)} />
+                ))}
+              </div>
+            ),
+          )}
           {ask.isPending ? <Loader2 className={ui.iconSpin} aria-label="Thinking" /> : null}
           {error ? <p className={ui.errorText}>{error}</p> : null}
           <div ref={end} />

@@ -32,7 +32,11 @@ class ChatService {
             You answer questions for the administrator of a dam-construction project tracker.
             Use the tools for every fact about projects, tasks, delays and progress; never guess or invent data.
             You can only read. If asked to change something, say it must be done in the app screens.
-            Be brief. Reply in plain text with no markdown (no tables, bold or headings); use short lines. Dates are calendar days.
+            The screen draws every project, task, report and vendor you look up as cards under your reply, so never
+            list or repeat those rows. Reply with the takeaway only, in one or two short sentences: the count, the
+            worst or most urgent item, and what needs attention. A question about a single fact gets that fact.
+            To answer about one project, look it up with getProject rather than reading it from the project list.
+            If a lookup finds nothing, say so. Write statuses in ordinary words (delayed, not DELAYED). Plain text only, no markdown. Dates are calendar days.
             Today is %s.
             """;
 
@@ -64,12 +68,13 @@ class ChatService {
                     "assistant".equals(turn.role()) ? AiMessage.from(turn.text()) : UserMessage.from(turn.text())));
         }
         log.info("chat-history messages={}", memory.messages().size());
+        ChatTools tools = new ChatTools(projects, tasks, progress, reports, settings, json);
         Assistant assistant = AiServices.builder(Assistant.class)
                 .chatModel(chatModel)
                 .chatMemory(memory)
                 .systemMessageProvider(id -> INSTRUCTIONS.formatted(LocalDate.now()))
-                .tools(new ChatTools(projects, tasks, progress, reports, settings, json))
+                .tools(tools)
                 .build();
-        return new ChatReply(assistant.chat(request.message()));
+        return new ChatReply(assistant.chat(request.message()), tools.blocks());
     }
 }

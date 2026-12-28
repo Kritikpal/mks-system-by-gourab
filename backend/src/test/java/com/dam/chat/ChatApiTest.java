@@ -13,6 +13,7 @@ import com.dam.settings.SettingsRepository;
 import com.dam.task.TaskService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jayway.jsonpath.JsonPath;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -82,6 +83,32 @@ class ChatApiTest {
         assertTrue(tools.listPendingProgress(project).equals("[]"));
         assertEquals("[]", tools.listProgressReports(0, project));
         assertTrue(tools.vendorPerformance().startsWith("["));
+    }
+
+    @Test
+    void lookupsBecomeBlocksTheScreenCanDrawAndLink() throws Exception {
+        long project = db.queryForObject("INSERT INTO project (title) VALUES ('Block probe') RETURNING id", Long.class);
+        long task = db.queryForObject("""
+                INSERT INTO task (project_id, position, seq, wbs, outline_level, name, start, finish, duration_days)
+                VALUES (?, 0, 1, '1', 1, 'Late pour', now() - interval '20 days', now() - interval '5 days', 16)
+                RETURNING id""", Long.class, project);
+        ChatTools tools = tools();
+
+        // Looked up only to find the project's id: not shown once something else is.
+        tools.listProjects();
+        tools.getProject(-1);
+        tools.listPendingProgress(project);
+        assertEquals(List.of("projects"), tools.blocks().stream().map(ChatReply.Block::type).toList());
+        tools.listDelayedTasks(project);
+        tools.findTasks("late pour", "", "", project, "", 10, "2000-01-01", "2100-01-01");
+
+        String blocks = json.writeValueAsString(tools.blocks());
+        assertEquals(List.of("delayedTasks", "tasks"), JsonPath.read(blocks, "$[*].type"));
+        assertEquals((int) task, (int) JsonPath.read(blocks, "$[0].data[0].id"));
+        assertEquals((int) project, (int) JsonPath.read(blocks, "$[0].data[0].projectId"));
+        assertEquals(false, JsonPath.read(blocks, "$[0].data[0].pendingRequest"));
+        assertEquals((int) task, (int) JsonPath.read(blocks, "$[1].data[0].id"));
+        assertEquals((int) project, (int) JsonPath.read(blocks, "$[1].data[0].projectId"));
     }
 
     @Test

@@ -8,6 +8,7 @@ frontend/next-env.d.ts
 # local config and secrets
 .env
 .env.local
+backend/application-local.properties
 frontend/.env*
 !frontend/.env.example
 

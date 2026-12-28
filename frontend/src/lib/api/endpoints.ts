@@ -8,6 +8,7 @@ import type {
   ReportFilter,
   VendorReportRow,
   Assignments,
+  ChatBlock,
   AssignmentsInput,
   CurrentUser,
   DelayedTask,
@@ -86,9 +87,9 @@ export const projectsApi = {
     apiSend<void>("DELETE", `/api/admin/projects/${projectId}/tasks/${taskId}${force ? "?force=true" : ""}`),
   moveTask: (projectId: number, taskId: number, parentId: number | null, position: number) =>
     apiSend<Task>("POST", `/api/admin/projects/${projectId}/tasks/${taskId}/move`, { parentId, position }),
-  /** "xml" is the MS Project file, "xlsx" an Excel workbook. */
-  exportSchedule: ({ project, format }: { project: Project; format: "xml" | "xlsx" }) =>
-    apiDownload(`/api/admin/projects/${project.id}/export?format=${format}`, `${project.title}.${format}`),
+  /** An Excel workbook: the schedule table and a Gantt sheet. */
+  exportSchedule: (project: Project) =>
+    apiDownload(`/api/admin/projects/${project.id}/export`, `${project.title}.xlsx`),
   searchTasks: (text: string, options: TaskSearchOptions = {}) => {
     const params = new URLSearchParams({ q: text });
     if (options.projectId !== undefined) params.set("projectId", String(options.projectId));
@@ -124,11 +125,15 @@ export const settingsApi = {
   update: (input: SettingsInput) => apiSend<Settings>("PUT", "/api/admin/settings", input),
 };
 
-export type ChatTurn = { role: "user" | "assistant"; text: string };
+export type ChatTurn = { role: "user" | "assistant"; text: string; blocks?: ChatBlock[] };
 
 export const chatApi = {
   ask: (message: string, history: ChatTurn[]) =>
-    apiSend<{ reply: string }>("POST", "/api/admin/chat", { message, history }),
+    apiSend<{ reply: string; blocks: ChatBlock[] }>("POST", "/api/admin/chat", {
+      message,
+      // Only the words go back: the looked-up data is read again when it is needed.
+      history: history.map(({ role, text }) => ({ role, text })),
+    }),
 };
 
 export const accountsApi = {

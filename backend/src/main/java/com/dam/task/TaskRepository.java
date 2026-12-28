@@ -94,7 +94,7 @@ public class TaskRepository {
     public List<PersonTask> forTasks(String q, String vendor, String engineer, Long project, String status,
             LocalDate from, LocalDate to, int limit) {
         return db.sql("""
-                        SELECT p.title AS "projectTitle", t.wbs, t.name, v.name AS "vendorName", e.name AS "engineerName",
+                        SELECT t.id, t.project_id AS "projectId", p.title AS "projectTitle", t.wbs, t.name, v.name AS "vendorName", e.name AS "engineerName",
                                t.start, t.finish, t.status, t.percent_complete AS "percentComplete",
                                TRIM(CONCAT(CASE WHEN t.qty = trunc(t.qty) THEN trunc(t.qty)::bigint::text
                                                 ELSE t.qty::text END, ' ', t.unit)) AS "totalQty"

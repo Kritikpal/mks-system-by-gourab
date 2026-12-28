@@ -250,11 +250,8 @@ function ProjectMenu({ project, onAssign, onEdit, onDelete }: MenuProps) {
         <DropdownMenuItem onClick={onAssign}>Assign team</DropdownMenuItem>
         <DropdownMenuItem onClick={onEdit}>Edit project</DropdownMenuItem>
         <DropdownMenuSeparator />
-        <DropdownMenuItem disabled={exporting.isPending} onClick={() => exporting.mutate({ project, format: "xlsx" })}>
+        <DropdownMenuItem disabled={exporting.isPending} onClick={() => exporting.mutate(project)}>
           Export to Excel
-        </DropdownMenuItem>
-        <DropdownMenuItem disabled={exporting.isPending} onClick={() => exporting.mutate({ project, format: "xml" })}>
-          Export to MS Project
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem variant="destructive" onClick={onDelete}>
