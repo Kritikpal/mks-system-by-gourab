@@ -9,7 +9,7 @@ import org.springframework.stereotype.Repository;
 
 /** Figures across projects for the Reports pages. A null project means all; a null date leaves that end open. */
 @Repository
-class ReportRepository {
+public class ReportRepository {
 
     /** A late task with its project and vendor; delayDays counts from the planned finish. */
     record DelayedRow(long projectId, String projectTitle, long taskId, String wbs, String name, String vendor,
@@ -19,7 +19,7 @@ class ReportRepository {
      * One vendor over the period: tasks running in it, how many of those are late now, the reports received in it,
      * how many were rejected, and the share received by their due date (null when none had one).
      */
-    record VendorRow(long id, String name, long tasks, long delayed, long sent, long rejected, Integer onTimePercent) {}
+    public record VendorRow(long id, String name, long tasks, long delayed, long sent, long rejected, Integer onTimePercent) {}
 
     /** Tasks started by the end of the period. A late task stays in however recent the period's start. */
     private static final String STARTED_FILTER = """
@@ -49,7 +49,7 @@ class ReportRepository {
                 .param("today", today).param("after", after).query(DelayedRow.class).list();
     }
 
-    List<VendorRow> vendors(Long project, LocalDate from, LocalDate to, LocalDate today, int after) {
+    public List<VendorRow> vendors(Long project, LocalDate from, LocalDate to, LocalDate today, int after) {
         return db.sql("""
                         SELECT u.id, u.name, w.tasks, w.delayed, r.sent, r.rejected, r.on_time AS "onTimePercent"
                         FROM app_user u

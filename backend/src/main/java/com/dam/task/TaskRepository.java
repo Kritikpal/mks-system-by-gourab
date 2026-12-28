@@ -87,6 +87,37 @@ public class TaskRepository {
                 .param("exclude", excludeId).param("limit", limit).query(TaskMatch.class).list();
     }
 
+    /**
+     * Leaf tasks of any project. A blank filter is not checked: q matches the task name or the WBS, vendor and engineer
+     * match part of their names, and the dates must overlap the range (inclusive). Earliest first, at most limit.
+     */
+    public List<PersonTask> forTasks(String q, String vendor, String engineer, Long project, String status,
+            LocalDate from, LocalDate to, int limit) {
+        return db.sql("""
+                        SELECT p.title AS "projectTitle", t.wbs, t.name, v.name AS "vendorName", e.name AS "engineerName",
+                               t.start, t.finish, t.status, t.percent_complete AS "percentComplete",
+                               TRIM(CONCAT(CASE WHEN t.qty = trunc(t.qty) THEN trunc(t.qty)::bigint::text
+                                                ELSE t.qty::text END, ' ', t.unit)) AS "totalQty"
+                        FROM task t JOIN project p ON p.id = t.project_id
+                             LEFT JOIN app_user v ON v.id = t.assignee_id LEFT JOIN app_user e ON e.id = t.engineer_id
+                        WHERE NOT t.is_summary
+                          AND (NOT CAST(:useQ AS boolean) OR t.name ILIKE :qPattern OR t.wbs = :q)
+                          AND (NOT CAST(:useVendor AS boolean) OR v.name ILIKE :vendorPattern)
+                          AND (NOT CAST(:useEngineer AS boolean) OR e.name ILIKE :engineerPattern)
+                          AND (CAST(:project AS bigint) IS NULL OR t.project_id = :project)
+                          AND (CAST(:status AS text) IS NULL OR t.status = :status)
+                          AND t.start < :rangeEnd AND t.finish >= :rangeStart
+                        ORDER BY t.start, p.title, t.seq LIMIT :limit""")
+                .param("useQ", !q.isEmpty()).param("q", q).param("qPattern", "%" + q + "%")
+                .param("useVendor", !vendor.isEmpty()).param("vendorPattern", "%" + vendor + "%")
+                .param("useEngineer", !engineer.isEmpty()).param("engineerPattern", "%" + engineer + "%")
+                .param("project", project).param("status", status)
+                .param("rangeStart", from.atStartOfDay())
+                .param("rangeEnd", to.plusDays(1).atStartOfDay())
+                .param("limit", limit)
+                .query(PersonTask.class).list();
+    }
+
     /** The tasks that are late by the delay rule, oldest first. */
     public List<Task> delayed(long projectId, LocalDate today, int afterDays) {
         return db.sql(SELECT + " WHERE t.project_id = :id AND " + IS_DELAYED + " ORDER BY t.finish ASC, t.seq ASC")

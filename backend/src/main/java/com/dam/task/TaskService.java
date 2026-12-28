@@ -52,6 +52,15 @@ public class TaskService {
         return tasks.forProject(projectId).stream().map(task -> new AdminTask(task, pending.get(task.id()))).toList();
     }
 
+    /**
+     * Leaf tasks matching the filters whose dates overlap the range. Blank text filters and a null project or
+     * status are not checked; status is one of NOT_STARTED, IN_PROGRESS, COMPLETED, BLOCKED.
+     */
+    public List<PersonTask> forTasks(String q, String vendor, String engineer, Long project, String status,
+            LocalDate from, LocalDate to, int limit) {
+        return tasks.forTasks(q.trim(), vendor.trim(), engineer.trim(), project, status, from, to, limit);
+    }
+
     /** Delayed leaf tasks, oldest first, with days late and any pending request. All queries see the same moment. */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public List<DelayedTask> delayed(long projectId) {
