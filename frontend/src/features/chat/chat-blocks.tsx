@@ -1,11 +1,15 @@
 "use client";
 
+import { useMutation } from "@tanstack/react-query";
+import { Download, Loader2 } from "lucide-react";
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import { PlanBar } from "@/components/common/plan-bar";
+import { Button } from "@/components/ui/button";
 import { ROUTES } from "@/config/routes";
-import type { ChatBlock, ProgressStatus, Project, ProjectHealth, TaskStatus } from "@/lib/api/types";
-import { formatDate, plural } from "@/lib/format";
+import { apiDownload } from "@/lib/api/client";
+import type { ChatBlock, ChatDownload, ProgressStatus, Project, ProjectHealth, TaskStatus } from "@/lib/api/types";
+import { errorMessage, formatDate, plural } from "@/lib/format";
 import { labelOf, TASK_STATUSES } from "@/lib/labels";
 import { ui } from "@/styles/classes";
 
@@ -85,8 +89,28 @@ function onTimeColor(percent: number | null): string {
   return percent >= ON_TIME_GOOD ? ui.chipGreen : percent >= ON_TIME_WARN ? ui.chipAmber : ui.chipRed;
 }
 
+/** A file the assistant offers. It is built and fetched with the admin's sign-in only when the button is pressed. */
+function DownloadCard({ file }: { file: ChatDownload }) {
+  const download = useMutation({ mutationFn: () => apiDownload(file.url, file.fileName) });
+  return (
+    <section className={ui.chatCard} aria-label={file.label}>
+      <div className={ui.chatDownload}>
+        <span>
+          <span className={ui.chatRowName}>{file.label}</span>
+          <span className={ui.chatRowMeta}>{file.detail}</span>
+        </span>
+        <Button type="button" variant="outline" size="sm" disabled={download.isPending} onClick={() => download.mutate()}>
+          {download.isPending ? <Loader2 className={ui.iconSpin} /> : <Download className={ui.icon} />}
+          Download
+        </Button>
+      </div>
+      {download.isError ? <p className={`${ui.errorText} px-3 pb-2`}>{errorMessage(download.error)}</p> : null}
+    </section>
+  );
+}
+
 /** The card title and one row per record of a block. */
-function toCard(block: ChatBlock): { title: string; rows: Row[] } {
+function toCard(block: Exclude<ChatBlock, { type: "download" }>): { title: string; rows: Row[] } {
   switch (block.type) {
     case "project":
       return { title: "Project", rows: [projectRow(block.data)] };
@@ -178,6 +202,10 @@ function toCard(block: ChatBlock): { title: string; rows: Row[] } {
 
 /** One lookup of the assistant, drawn as a card of rows that each open their screen. */
 export function ChatBlockCard({ block, onNavigate }: { block: ChatBlock; onNavigate: () => void }) {
+  return block.type === "download" ? <DownloadCard file={block.data} /> : <RowsCard block={block} onNavigate={onNavigate} />;
+}
+
+function RowsCard({ block, onNavigate }: { block: Exclude<ChatBlock, { type: "download" }>; onNavigate: () => void }) {
   const [isExpanded, setIsExpanded] = useState(false);
   const { title, rows } = toCard(block);
   const visible = isExpanded ? rows : rows.slice(0, VISIBLE_ROWS);

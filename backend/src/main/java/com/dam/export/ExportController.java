@@ -35,13 +35,17 @@ public class ExportController {
     /** An Excel workbook (.xlsx) named after the project and the day it was exported. */
     @GetMapping
     ResponseEntity<byte[]> export(@PathVariable long id) throws IOException {
-        String name = projects.get(id).title().replaceAll("[\\\\/:*?\"<>|]", "_") + " "
-                + IndiaTime.today().format(FILE_DATE) + ".xlsx";
+        return download(projects.get(id).title(), exporter.export(id));
+    }
+
+    /** A workbook as a download named "<title> dd-mm-yyyy.xlsx", the day being today in India. */
+    static ResponseEntity<byte[]> download(String title, byte[] workbook) {
+        String name = title.replaceAll("[\\\\/:*?\"<>|]", "_") + " " + IndiaTime.today().format(FILE_DATE) + ".xlsx";
         return ResponseEntity.ok()
                 .contentType(XLSX)
                 .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
                         .filename(name, StandardCharsets.UTF_8)
                         .build().toString())
-                .body(exporter.export(id));
+                .body(workbook);
     }
 }

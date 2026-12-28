@@ -2,6 +2,7 @@ package com.dam.chat;
 
 import com.dam.common.ApiException;
 import com.dam.common.IndiaTime;
+import com.dam.export.DataExport;
 import com.dam.progress.ProgressEntry;
 import com.dam.progress.ProgressRepository;
 import com.dam.project.ProjectService;
@@ -21,10 +22,12 @@ import java.util.List;
 import java.util.Locale;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.web.util.UriComponentsBuilder;
 
 /**
  * What the admin chat assistant may look at. Read-only: every tool calls the same services and queries the screens
- * use, so the bot sees exactly what an admin sees and nothing it could change.
+ * use, so the bot sees exactly what an admin sees and nothing it could change. The export tools build no file: they
+ * offer a link the admin's own browser downloads from.
  */
 class ChatTools {
 
@@ -46,22 +49,27 @@ class ChatTools {
         }
     }
 
+    /** A file the screen offers as a button. url is an admin-only path of this server; detail is the line under the label. */
+    record Download(String label, String detail, String url, String fileName) {}
+
     private final ProjectService projects;
     private final TaskService tasks;
     private final ProgressRepository progress;
     private final ReportRepository reports;
     private final SettingsRepository settings;
+    private final DataExport exports;
     private final ObjectMapper json;
     /** Every lookup that found something, in the order made, for the screen to draw. */
     private final List<ChatReply.Block> shown = new ArrayList<>();
 
     ChatTools(ProjectService projects, TaskService tasks, ProgressRepository progress, ReportRepository reports,
-            SettingsRepository settings, ObjectMapper json) {
+            SettingsRepository settings, DataExport exports, ObjectMapper json) {
         this.projects = projects;
         this.tasks = tasks;
         this.progress = progress;
         this.reports = reports;
         this.settings = settings;
+        this.exports = exports;
         this.json = json;
     }
 
@@ -139,6 +147,81 @@ class ChatTools {
     String vendorPerformance() {
         return toJson("vendors", cap(reports.vendors(null, null, null, IndiaTime.today(),
                 settings.get().delayAfterDays())));
+    }
+
+    @Tool("Offers the user a download of one project's full Excel workbook: its details, vendors, engineers, every task with dates, progress and status, and a Gantt sheet. Use it when the whole project is wanted.")
+    String exportProject(@P("project id") long projectId) {
+        try {
+            var project = projects.get(projectId);
+            shown.add(new ChatReply.Block("download", new Download("Project workbook - " + project.title(),
+                    "Excel, " + project.taskCount() + " tasks, Schedule and Gantt sheets",
+                    "/api/admin/projects/" + projectId + "/export", project.title() + ".xlsx")));
+            return "A download button for the workbook of " + project.title() + " is shown to the user.";
+        } catch (ApiException missing) {
+            return missing.getMessage();
+        }
+    }
+
+    @Tool("Offers the user a download of a filtered list as an Excel sheet. dataset is one of: tasks (filters: q, vendorName, engineerName, projectId, status, dates), delayedTasks (needs projectId), progressReports (filters: projectId, status PENDING, APPROVED or REJECTED), vendorPerformance (filters: projectId, dates). Leave a filter blank, or projectId 0, when it is not wanted. Task status is NOT_STARTED, IN_PROGRESS, COMPLETED or BLOCKED. Dates are yyyy-mm-dd or blank. The rows are not returned to you, only how many there are.")
+    String exportData(@P("which list to export") String dataset,
+            @P("part of the task name or WBS, or blank") String q,
+            @P("part of the vendor name, or blank") String vendorName,
+            @P("part of the engineer name, or blank") String engineerName,
+            @P("project id, or 0 for all projects") long projectId,
+            @P("status, or blank for any") String status,
+            @P("first day yyyy-mm-dd, or blank") String fromDate,
+            @P("last day yyyy-mm-dd, or blank") String toDate) {
+        DataExport.Filters filters;
+        try {
+            filters = new DataExport.Filters(q, vendorName, engineerName, projectId <= 0 ? null : projectId, status,
+                    clean(fromDate).isEmpty() ? null : LocalDate.parse(clean(fromDate)),
+                    clean(toDate).isEmpty() ? null : LocalDate.parse(clean(toDate)));
+        } catch (DateTimeParseException invalid) {
+            return "Dates must be yyyy-mm-dd.";
+        }
+        DataExport.Table table;
+        try {
+            table = exports.table(clean(dataset), filters);
+        } catch (ApiException refused) {
+            return refused.getMessage();
+        }
+        int rows = table.rows().size();
+        if (rows == 0) {
+            return "Nothing matches, so there is no file to offer.";
+        }
+        String count = rows + (rows == 1 ? " row" : " rows");
+        String narrowed = "None".equals(filters.describe()) ? "" : ", " + filters.describe();
+        shown.add(new ChatReply.Block("download", new Download(table.title(), "Excel, " + count + narrowed,
+                exportUrl(clean(dataset), filters), table.title() + ".xlsx")));
+        log.info("chat-tool type=download dataset={} rows={}", clean(dataset), rows);
+        return "A download button for " + table.title() + " (" + count + ") is shown to the user.";
+    }
+
+    /** The export endpoint's path with only the filters in use. */
+    private static String exportUrl(String dataset, DataExport.Filters filters) {
+        UriComponentsBuilder url = UriComponentsBuilder.fromPath("/api/admin/export").queryParam("dataset", dataset);
+        if (!filters.q().isEmpty()) {
+            url.queryParam("q", filters.q());
+        }
+        if (!filters.vendor().isEmpty()) {
+            url.queryParam("vendor", filters.vendor());
+        }
+        if (!filters.engineer().isEmpty()) {
+            url.queryParam("engineer", filters.engineer());
+        }
+        if (filters.projectId() != null) {
+            url.queryParam("projectId", filters.projectId());
+        }
+        if (filters.status() != null) {
+            url.queryParam("status", filters.status());
+        }
+        if (filters.from() != null) {
+            url.queryParam("from", filters.from());
+        }
+        if (filters.to() != null) {
+            url.queryParam("to", filters.to());
+        }
+        return url.build().encode().toUriString();
     }
 
     private static <T> List<T> cap(List<T> rows) {
