@@ -44,7 +44,7 @@ Values to set in `.env`:
 - `DB_PASSWORD`, `JWT_SECRET` (32+ random characters), `ADMIN_EMAIL`, `ADMIN_PASSWORD`.
 - `NEXT_PUBLIC_API_URL` – the address **browsers** use to reach the API, e.g. `http://your-server:9090`. It is built into the web app, so changing it means rebuilding (the next deploy does that).
 - `CORS_ORIGINS` – the web app address, e.g. `http://your-server:3000`.
-- Mail and `GROQ_API_KEY` are optional; leave them empty to turn those features off.
+- Mail and `ANTHROPIC_API_KEY` are optional; leave them empty to turn those features off.
 
 ## 2. GitHub secrets
 

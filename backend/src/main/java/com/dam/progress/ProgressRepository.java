@@ -56,7 +56,7 @@ public class ProgressRepository {
         return find("WHERE p.id = ?", id).stream().findFirst();
     }
 
-    List<ProgressEntry> forTask(long taskId) {
+    public List<ProgressEntry> forTask(long taskId) {
         return find("WHERE p.task_id = ? ORDER BY p.recorded_at DESC, p.id DESC", taskId);
     }
 

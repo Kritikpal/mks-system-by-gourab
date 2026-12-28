@@ -1,14 +1,19 @@
 package com.dam.chat;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.dam.progress.ProgressRepository;
 import com.dam.project.ProjectService;
+import com.dam.report.ReportRepository;
+import com.dam.settings.SettingsRepository;
 import com.dam.task.TaskService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jayway.jsonpath.JsonPath;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -30,6 +35,8 @@ class ChatApiTest {
     @Autowired ProjectService projects;
     @Autowired TaskService tasks;
     @Autowired ProgressRepository progress;
+    @Autowired ReportRepository reports;
+    @Autowired SettingsRepository settings;
     @Autowired ObjectMapper json;
     @Value("${app.admin.email}") String adminEmail;
     @Value("${app.admin.password}") String adminPassword;
@@ -46,6 +53,10 @@ class ChatApiTest {
         return mvc.perform(token == null ? request : request.header("Authorization", token));
     }
 
+    private ChatTools tools() {
+        return new ChatTools(projects, tasks, progress, reports, settings, json);
+    }
+
     @Test
     void needsAnAdminAndAnApiKey() throws Exception {
         ask(null, "{\"message\":\"hi\"}").andExpect(status().isUnauthorized());
@@ -60,11 +71,52 @@ class ChatApiTest {
         db.update("""
                 INSERT INTO task (project_id, position, seq, wbs, outline_level, name, start, finish, duration_days)
                 VALUES (?, 0, 1, '1', 1, 'Late pour', now() - interval '20 days', now() - interval '5 days', 16)""", project);
-        ChatTools tools = new ChatTools(projects, tasks, progress, json);
+        ChatTools tools = tools();
 
         assertTrue(tools.listProjects().contains("Chat probe"));
-        assertTrue(tools.listTasks(project).contains("Late pour"));
-        assertTrue(tools.listDelayedTasks(project).contains("Late pour"));
+        assertTrue(tools.getProject(project).contains("health"));
+        assertTrue(tools.getProject(-1).contains("Project not found"));
+        String late = tools.listDelayedTasks(project);
+        assertTrue(late.contains("Late pour") && late.contains("daysLate"), late);
+        assertFalse(late.contains("notes") || late.contains("parentId"), late);
         assertTrue(tools.listPendingProgress(project).equals("[]"));
+        assertEquals("[]", tools.listProgressReports(0, project));
+        assertTrue(tools.vendorPerformance().startsWith("["));
+    }
+
+    @Test
+    void findTasksFiltersByPersonProjectStatusAndDateRange() {
+        String name = "Sagar Probe " + UUID.randomUUID();
+        long engineer = db.queryForObject("""
+                INSERT INTO app_user (name, email, password_hash, role) VALUES (?, ?, 'x', 'ENGINEER') RETURNING id""",
+                Long.class, name, UUID.randomUUID() + "@example.com");
+        long project = db.queryForObject("INSERT INTO project (title) VALUES ('Find probe') RETURNING id", Long.class);
+        long other = db.queryForObject("INSERT INTO project (title) VALUES ('Other probe') RETURNING id", Long.class);
+        db.update("""
+                INSERT INTO task (project_id, position, seq, wbs, outline_level, name, start, finish, duration_days, engineer_id, status)
+                VALUES (?, 0, 1, '1', 1, 'In range', '2026-12-22 08:00', '2026-12-28 17:00', 7, ?, 'IN_PROGRESS')""", project, engineer);
+        db.update("""
+                INSERT INTO task (project_id, position, seq, wbs, outline_level, name, start, finish, duration_days, engineer_id, status)
+                VALUES (?, 1, 2, '2', 1, 'Out of range', '2026-11-01 08:00', '2026-11-05 17:00', 5, ?, 'IN_PROGRESS')""", project, engineer);
+        db.update("""
+                INSERT INTO task (project_id, position, seq, wbs, outline_level, name, start, finish, duration_days, engineer_id, status)
+                VALUES (?, 2, 3, '3', 1, 'Other project task', '2026-12-22 08:00', '2026-12-28 17:00', 7, ?, 'COMPLETED')""", other, engineer);
+        ChatTools tools = tools();
+
+        String byEngineer = tools.findTasks("", "", "sagar probe", 0, "", 10, "2026-12-21", "2027-01-01");
+        assertTrue(byEngineer.contains("In range") && byEngineer.contains("total_qty"), byEngineer);
+        assertFalse(byEngineer.contains("Out of range"), byEngineer);
+        String byName = tools.findTasks("in range", "", "", 0, "", 10, "2026-12-21", "2027-01-01");
+        assertTrue(byName.contains("In range"), byName);
+        String byProject = tools.findTasks("", "", "sagar probe", project, "", 10, "2026-12-21", "2027-01-01");
+        assertFalse(byProject.contains("Other project task"), byProject);
+        String byStatus = tools.findTasks("", "", "sagar probe", 0, "completed", 10, "2026-12-21", "2027-01-01");
+        assertTrue(byStatus.contains("Other project task") && !byStatus.contains("In range"), byStatus);
+        assertEquals("Give a task name or WBS, a vendor name, or an engineer name.",
+                tools.findTasks(" ", null, "", 0, "", 10, "2026-12-21", "2027-01-01"));
+        assertEquals("Dates must be yyyy-mm-dd.",
+                tools.findTasks("", "", "sagar", 0, "", 10, "21/12/2026", "2027-01-01"));
+        assertEquals("The last day is before the first day.",
+                tools.findTasks("", "", "sagar", 0, "", 10, "2027-01-05", "2027-01-01"));
     }
 }

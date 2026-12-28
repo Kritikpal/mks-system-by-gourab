@@ -69,7 +69,7 @@ finish date and percent complete are derived, so re-read the task list after any
 `POST /api/admin/chat` with `{"message": "...", "history": [{"role": "user|assistant", "text": "..."}]}` returns `{"reply": "..."}`.
 Built on LangChain4j and Groq. It is read-only: its tools call the admin project and progress code (projects, tasks,
 delayed tasks, pending progress), so it sees what an admin sees and cannot change anything. Nothing is stored.
-Set `GROQ_API_KEY` in the environment to turn it on (`CHAT_MODEL` picks the model, default `openai/gpt-oss-120b`);
+Set `ANTHROPIC_API_KEY` in the environment to turn it on (`CHAT_MODEL` picks the model, default `claude-sonnet-5-5`);
 without a key the endpoint answers 503. Project data is sent to Groq's API with each question.
 
 ## Swagger
