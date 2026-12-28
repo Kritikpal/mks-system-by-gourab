@@ -1,6 +1,7 @@
 package com.dam;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -64,12 +65,14 @@ class AdminProjectApiTest {
         as(admin, json(put("/api/admin/projects/999999"), "{\"title\":\"x\"}")).andExpect(status().isNotFound());
         as(admin, json(put("/api/admin/projects/" + project), "{\"title\":\" \"}")).andExpect(status().isBadRequest());
 
-        // Both export formats download; anything else is refused.
-        byte[] xlsx = as(admin, get("/api/admin/projects/" + project + "/export?format=xlsx"))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
-        assertEquals('P', xlsx[0]); // an .xlsx is a zip: "PK"
-        as(admin, get("/api/admin/projects/" + project + "/export")).andExpect(status().isOk());
-        as(admin, get("/api/admin/projects/" + project + "/export?format=pdf")).andExpect(status().isBadRequest());
+        // The export downloads as an Excel workbook.
+        var export = as(admin, get("/api/admin/projects/" + project + "/export")).andExpect(status().isOk())
+                .andReturn().getResponse();
+        assertEquals('P', export.getContentAsByteArray()[0]); // an .xlsx is a zip: "PK"
+        // The file is named after the project and the day it was exported, as dd-mm-yyyy.
+        String exportedOn = com.dam.common.IndiaTime.today()
+                .format(java.time.format.DateTimeFormatter.ofPattern("dd-MM-yyyy"));
+        assertTrue(export.getHeader("Content-Disposition").contains(exportedOn + ".xlsx"));
 
         long vendor = user("VENDOR");
         long vendor2 = user("VENDOR");
