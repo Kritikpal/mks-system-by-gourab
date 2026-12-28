@@ -232,6 +232,7 @@ export type ProgressStatus = "PENDING" | "APPROVED" | "REJECTED";
 export interface ProgressEntry {
   id: number;
   taskId: number;
+  projectId: number;
   wbs: string;
   taskName: string;
   projectTitle: string;
@@ -259,6 +260,61 @@ export interface ReminderResult {
   sent: number;
   remindedAt: string;
 }
+
+/** A task the assistant found. */
+export interface ChatTask {
+  id: number;
+  projectId: number;
+  projectTitle: string;
+  wbs: string;
+  name: string;
+  vendorName: string | null;
+  engineerName: string | null;
+  start: string | null;
+  finish: string | null;
+  status: TaskStatus;
+  percentComplete: number;
+}
+
+/** An overdue task the assistant found. */
+export interface ChatDelayedTask {
+  id: number;
+  projectId: number;
+  wbs: string;
+  name: string;
+  vendor: string | null;
+  finish: string | null;
+  percentComplete: number;
+  daysLate: number;
+  /** True while a vendor's request on it waits for an engineer. */
+  pendingRequest: boolean;
+}
+
+/** A vendor's progress report the assistant found. */
+export interface ChatReport {
+  taskId: number;
+  projectId: number;
+  projectTitle: string;
+  wbs: string;
+  taskName: string;
+  vendor: string;
+  status: ProgressStatus;
+  doneQty: number;
+  percentComplete: number;
+  receivedAt: string;
+  remark: string | null;
+  reviewRemark: string | null;
+}
+
+/** What the assistant looked up, for the chat to draw under its answer. */
+export type ChatBlock =
+  | { type: "projects"; data: Project[] }
+  | { type: "project"; data: Project }
+  | { type: "tasks"; data: ChatTask[] }
+  | { type: "delayedTasks"; data: ChatDelayedTask[] }
+  | { type: "pending"; data: ProgressEntry[] }
+  | { type: "reports"; data: ChatReport[] }
+  | { type: "vendors"; data: VendorReportRow[] };
 
 /** A task found by the search box. */
 export interface TaskMatch {

@@ -8,6 +8,7 @@ import type {
   ReportFilter,
   VendorReportRow,
   Assignments,
+  ChatBlock,
   AssignmentsInput,
   CurrentUser,
   DelayedTask,
@@ -124,11 +125,15 @@ export const settingsApi = {
   update: (input: SettingsInput) => apiSend<Settings>("PUT", "/api/admin/settings", input),
 };
 
-export type ChatTurn = { role: "user" | "assistant"; text: string };
+export type ChatTurn = { role: "user" | "assistant"; text: string; blocks?: ChatBlock[] };
 
 export const chatApi = {
   ask: (message: string, history: ChatTurn[]) =>
-    apiSend<{ reply: string }>("POST", "/api/admin/chat", { message, history }),
+    apiSend<{ reply: string; blocks: ChatBlock[] }>("POST", "/api/admin/chat", {
+      message,
+      // Only the words go back: the looked-up data is read again when it is needed.
+      history: history.map(({ role, text }) => ({ role, text })),
+    }),
 };
 
 export const accountsApi = {

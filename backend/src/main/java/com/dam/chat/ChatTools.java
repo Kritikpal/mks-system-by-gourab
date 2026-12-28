@@ -16,6 +16,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import org.slf4j.Logger;
@@ -34,12 +35,12 @@ class ChatTools {
     private static final int DEFAULT_ROWS = 20;
 
     /** One vendor report, trimmed to what a question about progress needs. */
-    record ReportLine(String projectTitle, String wbs, String taskName, String vendor, String status,
+    record ReportLine(long taskId, long projectId, String projectTitle, String wbs, String taskName, String vendor, String status,
             BigDecimal doneQty, BigDecimal percentComplete, OffsetDateTime receivedAt, String remark,
             String reviewRemark) {
 
         static ReportLine from(ProgressEntry entry) {
-            return new ReportLine(entry.projectTitle(), entry.wbs(), entry.taskName(), entry.updatedBy(),
+            return new ReportLine(entry.taskId(), entry.projectId(), entry.projectTitle(), entry.wbs(), entry.taskName(), entry.updatedBy(),
                     entry.status(), entry.doneQty(), entry.percentComplete(), entry.receivedAt(), entry.remark(),
                     entry.reviewRemark());
         }
@@ -51,6 +52,8 @@ class ChatTools {
     private final ReportRepository reports;
     private final SettingsRepository settings;
     private final ObjectMapper json;
+    /** Every lookup that found something, in the order made, for the screen to draw. */
+    private final List<ChatReply.Block> shown = new ArrayList<>();
 
     ChatTools(ProjectService projects, TaskService tasks, ProgressRepository progress, ReportRepository reports,
             SettingsRepository settings, ObjectMapper json) {
@@ -64,13 +67,13 @@ class ChatTools {
 
     @Tool("Lists every project with its id, title, status, start and finish dates and task counts.")
     String listProjects() {
-        return toJson("listProjects", projects.list());
+        return toJson("projects", projects.list());
     }
 
     @Tool("Gets one project's figures: percent complete, planned percent, health (ON_TRACK, AT_RISK, DELAYED, NOT_STARTED or COMPLETED), delayed task count and lead engineer.")
     String getProject(@P("project id") long projectId) {
         try {
-            return toJson("getProject", projects.get(projectId));
+            return toJson("project", projects.get(projectId));
         } catch (ApiException missing) {
             return missing.getMessage();
         }
@@ -104,7 +107,7 @@ class ChatTools {
         }
         String wanted = clean(status).toUpperCase(Locale.ROOT);
         int rows = limit <= 0 ? DEFAULT_ROWS : Math.min(limit, MAX_ROWS);
-        return toJson("findTasks", tasks.forTasks(text, vendor, engineer, projectId == 0 ? null : projectId,
+        return toJson("tasks", tasks.forTasks(text, vendor, engineer, projectId == 0 ? null : projectId,
                 wanted.isEmpty() ? null : wanted, from, to, rows));
     }
 
@@ -114,13 +117,14 @@ class ChatTools {
 
     @Tool("Lists the overdue tasks of one project (planned finish has passed, under 100% done) with days late and any pending progress request.")
     String listDelayedTasks(@P("project id") long projectId) {
-        List<ChatDelayedTask> late = tasks.delayed(projectId).stream().map(ChatDelayedTask::from).toList();
-        return toJson("listDelayedTasks", cap(late));
+        List<ChatDelayedTask> late = tasks.delayed(projectId).stream()
+                .map(task -> ChatDelayedTask.from(task, projectId)).toList();
+        return toJson("delayedTasks", cap(late));
     }
 
     @Tool("Lists vendor progress requests waiting for an engineer's decision, newest first. Pass a project id to narrow it, or 0 for all projects.")
     String listPendingProgress(@P("project id, or 0 for all") long projectId) {
-        return toJson("listPendingProgress", cap(progress.search("PENDING", projectId == 0 ? null : projectId)));
+        return toJson("pending", cap(progress.search("PENDING", projectId == 0 ? null : projectId)));
     }
 
     @Tool("Lists vendor progress reports, newest first: what each vendor reported, its status, remarks and the engineer's review remark. Pass a task id to get one task's reports, or else a project id (0 for all projects).")
@@ -128,12 +132,12 @@ class ChatTools {
             @P("project id, or 0 for all projects; ignored when taskId is set") long projectId) {
         List<ProgressEntry> entries = taskId > 0 ? progress.forTask(taskId)
                 : progress.search(null, projectId == 0 ? null : projectId);
-        return toJson("listProgressReports", cap(entries.stream().map(ReportLine::from).toList()));
+        return toJson("reports", cap(entries.stream().map(ReportLine::from).toList()));
     }
 
     @Tool("Lists each vendor's performance across all projects: tasks they run, how many are late, reports sent, reports rejected, and the share of reports received by their due date (lowest on-time first).")
     String vendorPerformance() {
-        return toJson("vendorPerformance", cap(reports.vendors(null, null, null, IndiaTime.today(),
+        return toJson("vendors", cap(reports.vendors(null, null, null, IndiaTime.today(),
                 settings.get().delayAfterDays())));
     }
 
@@ -141,10 +145,23 @@ class ChatTools {
         return rows.size() > MAX_ROWS ? rows.subList(0, MAX_ROWS) : rows;
     }
 
-    private String toJson(String tool, Object value) {
+    /**
+     * What the screen draws under the answer: every lookup that found something. The project list is left out when
+     * anything else was looked up, because then it was only read to find a project's id.
+     */
+    List<ChatReply.Block> blocks() {
+        boolean onlyProjects = shown.stream().allMatch(block -> "projects".equals(block.type()));
+        return shown.stream().filter(block -> onlyProjects || !"projects".equals(block.type())).toList();
+    }
+
+    /** Gives the model the data as JSON, and keeps it as a block of the given type unless it is an empty list. */
+    private String toJson(String type, Object value) {
         try {
             String text = json.writeValueAsString(value);
-            log.info("chat-tool name={} chars={}", tool, text.length());
+            log.info("chat-tool type={} chars={}", type, text.length());
+            if (!(value instanceof List<?> rows && rows.isEmpty())) {
+                shown.add(new ChatReply.Block(type, value));
+            }
             return text;
         } catch (JsonProcessingException failure) {
             throw new IllegalStateException("Could not read the data", failure);

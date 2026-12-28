@@ -30,7 +30,7 @@ public class ProgressRepository {
             BigDecimal qty, BigDecimal doneQty) {}
 
     private static final String SELECT = """
-            SELECT p.id, p.task_id AS "taskId", t.wbs, t.name AS "taskName", pr.title AS "projectTitle", u.name AS "updatedBy", p.status,
+            SELECT p.id, p.task_id AS "taskId", t.project_id AS "projectId", t.wbs, t.name AS "taskName", pr.title AS "projectTitle", u.name AS "updatedBy", p.status,
                    p.done_qty AS "doneQty",
                    CASE WHEN p.status = 'PENDING' THEN t.done_qty END AS "oldDoneQty", t.qty AS "taskQty",
                    p.percent_complete AS "percentComplete", p.actual_start AS "actualStart",
