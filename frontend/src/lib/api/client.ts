@@ -75,6 +75,45 @@ export async function apiSend<T>(method: "POST" | "PUT" | "DELETE", path: string
   return (response.status === 204 ? undefined : await response.json()) as T;
 }
 
+/**
+ * POSTs JSON and reads the answer as server-sent events, calling onEvent for each until the stream ends.
+ * Every event's data is JSON. Aborting the signal stops the request.
+ */
+export async function apiEvents(
+  path: string,
+  body: unknown,
+  onEvent: (event: string, data: unknown) => void,
+  signal: AbortSignal,
+): Promise<void> {
+  const response = await send(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+    signal,
+  });
+  if (!response.body) {
+    throw new ApiError(0, "The server sent no answer.");
+  }
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) {
+      return;
+    }
+    const frames = (buffer + value).split("\n\n");
+    buffer = frames.pop() ?? "";
+    for (const frame of frames) {
+      const lines = frame.split("\n");
+      const event = lines.find((line) => line.startsWith("event:"))?.slice(6).trim() ?? "message";
+      const data = lines.filter((line) => line.startsWith("data:")).map((line) => line.slice(5)).join("\n");
+      if (data) {
+        onEvent(event, JSON.parse(data));
+      }
+    }
+  }
+}
+
 export async function apiUpload<T>(path: string, form: FormData): Promise<T> {
   return (await send(path, { method: "POST", body: form })).json() as Promise<T>;
 }

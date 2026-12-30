@@ -1,4 +1,4 @@
-import { apiBlob, apiDownload, apiGet, apiSend } from "@/lib/api/client";
+import { apiBlob, apiDownload, apiEvents, apiGet, apiSend } from "@/lib/api/client";
 import type {
   AccountDetail,
   AccountInput,
@@ -127,13 +127,33 @@ export const settingsApi = {
 
 export type ChatTurn = { role: "user" | "assistant"; text: string; blocks?: ChatBlock[] };
 
+/** What the assistant sends while it answers: the lookup it is running, a piece of the reply, then the whole reply. */
+export type ChatEvent =
+  | { type: "status"; text: string }
+  | { type: "text"; text: string }
+  | { type: "done"; reply: string; blocks: ChatBlock[] }
+  | { type: "error"; message: string };
+
 export const chatApi = {
-  ask: (message: string, history: ChatTurn[]) =>
-    apiSend<{ reply: string; blocks: ChatBlock[] }>("POST", "/api/admin/chat", {
-      message,
-      // Only the words go back: the looked-up data is read again when it is needed.
-      history: history.map(({ role, text }) => ({ role, text })),
-    }),
+  stream: (message: string, history: ChatTurn[], onEvent: (event: ChatEvent) => void, signal: AbortSignal) =>
+    apiEvents(
+      "/api/admin/chat/stream",
+      {
+        message,
+        // Only the words go back: the looked-up data is read again when it is needed.
+        history: history.map(({ role, text }) => ({ role, text })),
+      },
+      (event, data) => {
+        if (event === "status" || event === "text") {
+          onEvent({ type: event, text: data as string });
+        } else if (event === "done") {
+          onEvent({ type: "done", ...(data as { reply: string; blocks: ChatBlock[] }) });
+        } else if (event === "error") {
+          onEvent({ type: "error", ...(data as { message: string }) });
+        }
+      },
+      signal,
+    ),
 };
 
 export const accountsApi = {

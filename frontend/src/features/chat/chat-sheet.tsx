@@ -1,7 +1,6 @@
 "use client";
 
-import { useMutation } from "@tanstack/react-query";
-import { Loader2, Send } from "lucide-react";
+import { Loader2, Send, Square } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
@@ -26,32 +25,71 @@ export function ChatSheet() {
   const [turns, setTurns] = useState<ChatTurn[]>([]);
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [isPending, setIsPending] = useState(false);
+  /** The lookup running now, and the reply as far as it has arrived. Neither is kept once the answer is whole. */
+  const [status, setStatus] = useState<string | null>(null);
+  const [partial, setPartial] = useState("");
   const end = useRef<HTMLDivElement>(null);
-
-  const ask = useMutation({
-    mutationFn: (message: string) => chatApi.ask(message, turns.slice(-MAX_HISTORY)),
-    onSuccess: (answer) => setTurns((previous) => [...previous, { role: "assistant", text: answer.reply, blocks: answer.blocks }]),
-    onError: (failure) => setError(errorMessage(failure)),
-  });
+  const request = useRef<AbortController | null>(null);
 
   useEffect(() => {
     end.current?.scrollIntoView({ block: "end" });
-  }, [turns, ask.isPending]);
+  }, [turns, isPending, status, partial]);
 
-  function send(text: string) {
+  useEffect(() => () => request.current?.abort(), []);
+
+  async function send(text: string) {
     const message = text.trim();
-    if (!message || ask.isPending) {
+    if (!message || isPending) {
       return;
     }
+    const history = turns.slice(-MAX_HISTORY);
+    const controller = new AbortController();
+    request.current = controller;
+    let isAnswered = false;
     setError(null);
     setDraft("");
-    ask.mutate(message);
+    setIsPending(true);
     setTurns((previous) => [...previous, { role: "user", text: message }]);
+    try {
+      await chatApi.stream(
+        message,
+        history,
+        (event) => {
+          if (event.type === "status") {
+            // Words before a lookup are the model thinking aloud, not the answer.
+            setPartial("");
+            setStatus(event.text);
+          } else if (event.type === "text") {
+            setStatus(null);
+            setPartial((previous) => previous + event.text);
+          } else if (event.type === "done") {
+            isAnswered = true;
+            setTurns((previous) => [...previous, { role: "assistant", text: event.reply, blocks: event.blocks }]);
+          } else {
+            isAnswered = true;
+            setError(event.message);
+          }
+        },
+        controller.signal,
+      );
+      if (!isAnswered) {
+        setError("The answer was cut off. Please try again.");
+      }
+    } catch (failure) {
+      if (!controller.signal.aborted) {
+        setError(errorMessage(failure));
+      }
+    } finally {
+      setIsPending(false);
+      setStatus(null);
+      setPartial("");
+    }
   }
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    send(draft);
+    void send(draft);
   }
 
   return (
@@ -70,7 +108,7 @@ export function ChatSheet() {
           {turns.length === 0 ? (
             <div className={ui.chatStarters}>
               {STARTERS.map((question) => (
-                <button key={question} type="button" className={ui.chatStarter} onClick={() => send(question)}>
+                <button key={question} type="button" className={ui.chatStarter} onClick={() => void send(question)}>
                   {question}
                 </button>
               ))}
@@ -90,7 +128,13 @@ export function ChatSheet() {
               </div>
             ),
           )}
-          {ask.isPending ? <Loader2 className={ui.iconSpin} aria-label="Thinking" /> : null}
+          {partial ? <p className={ui.chatBot}>{partial}</p> : null}
+          {isPending && !partial ? (
+            <p className={ui.chatStatus} role="status">
+              <Loader2 className={ui.iconSpin} aria-hidden />
+              {status ?? "Thinking"}
+            </p>
+          ) : null}
           {error ? <p className={ui.errorText}>{error}</p> : null}
           <div ref={end} />
         </div>
@@ -108,9 +152,15 @@ export function ChatSheet() {
             placeholder="Which tasks are delayed in Hirakud?"
             aria-label="Your question"
           />
-          <Button type="submit" size="icon" disabled={ask.isPending || !draft.trim()} aria-label="Send">
-            <Send className={ui.icon} />
-          </Button>
+          {isPending ? (
+            <Button type="button" size="icon" variant="outline" onClick={() => request.current?.abort()} aria-label="Stop">
+              <Square className={ui.icon} />
+            </Button>
+          ) : (
+            <Button type="submit" size="icon" disabled={!draft.trim()} aria-label="Send">
+              <Send className={ui.icon} />
+            </Button>
+          )}
         </form>
       </SheetContent>
     </Sheet>
