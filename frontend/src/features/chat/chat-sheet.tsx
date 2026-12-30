@@ -17,6 +17,7 @@ const STARTERS = [
   "What is waiting for approval?",
   "Which vendors send their reports late?",
   "How far along is each project?",
+  "Export the delayed tasks to Excel",
 ];
 
 /** Read-only assistant for admins. Earlier turns are sent with each question; nothing is stored on the server. */
@@ -61,7 +62,9 @@ export function ChatSheet() {
       <SheetContent>
         <SheetHeader>
           <SheetTitle>Ask about your projects</SheetTitle>
-          <SheetDescription>Delays, pending approvals, progress. It can read your data but not change it.</SheetDescription>
+          <SheetDescription>
+            Delays, pending approvals, progress, Excel exports. It can read your data but not change it.
+          </SheetDescription>
         </SheetHeader>
         <div className={ui.chatLog}>
           {turns.length === 0 ? (

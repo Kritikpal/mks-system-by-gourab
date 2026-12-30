@@ -206,7 +206,7 @@ final class ScheduleSheet {
     }
 
     /** "NOT_STARTED" as "Not started". */
-    private static String words(String code) {
+    static String words(String code) {
         if (code == null || code.isEmpty()) {
             return "";
         }

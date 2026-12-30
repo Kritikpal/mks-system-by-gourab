@@ -1,6 +1,7 @@
 package com.dam.chat;
 
 import com.dam.common.ApiException;
+import com.dam.export.DataExport;
 import com.dam.progress.ProgressRepository;
 import com.dam.project.ProjectService;
 import com.dam.report.ReportRepository;
@@ -36,6 +37,9 @@ class ChatService {
             list or repeat those rows. Reply with the takeaway only, in one or two short sentences: the count, the
             worst or most urgent item, and what needs attention. A question about a single fact gets that fact.
             To answer about one project, look it up with getProject rather than reading it from the project list.
+            When asked for a file, an Excel sheet, an export or a download, call exportProject for a whole project
+            or exportData for a filtered list. The screen then shows a download button, so say in one sentence what
+            the file holds and do not look the rows up as well. You cannot attach or send files any other way.
             If a lookup finds nothing, say so. Write statuses in ordinary words (delayed, not DELAYED). Plain text only, no markdown. Dates are calendar days.
             Today is %s.
             """;
@@ -46,16 +50,18 @@ class ChatService {
     private final ProgressRepository progress;
     private final ReportRepository reports;
     private final SettingsRepository settings;
+    private final DataExport exports;
     private final ObjectMapper json;
 
     ChatService(Optional<ChatModel> model, ProjectService projects, TaskService tasks, ProgressRepository progress,
-            ReportRepository reports, SettingsRepository settings, ObjectMapper json) {
+            ReportRepository reports, SettingsRepository settings, DataExport exports, ObjectMapper json) {
         this.model = model;
         this.projects = projects;
         this.tasks = tasks;
         this.progress = progress;
         this.reports = reports;
         this.settings = settings;
+        this.exports = exports;
         this.json = json;
     }
 
@@ -68,7 +74,7 @@ class ChatService {
                     "assistant".equals(turn.role()) ? AiMessage.from(turn.text()) : UserMessage.from(turn.text())));
         }
         log.info("chat-history messages={}", memory.messages().size());
-        ChatTools tools = new ChatTools(projects, tasks, progress, reports, settings, json);
+        ChatTools tools = new ChatTools(projects, tasks, progress, reports, settings, exports, json);
         Assistant assistant = AiServices.builder(Assistant.class)
                 .chatModel(chatModel)
                 .chatMemory(memory)

@@ -306,8 +306,17 @@ export interface ChatReport {
   reviewRemark: string | null;
 }
 
-/** What the assistant looked up, for the chat to draw under its answer. */
+/** A file the assistant offers: url is an admin-only path of the API, detail the line under the label. */
+export interface ChatDownload {
+  label: string;
+  detail: string;
+  url: string;
+  fileName: string;
+}
+
+/** What the assistant looked up or offers to download, for the chat to draw under its answer. */
 export type ChatBlock =
+  | { type: "download"; data: ChatDownload }
   | { type: "projects"; data: Project[] }
   | { type: "project"; data: Project }
   | { type: "tasks"; data: ChatTask[] }

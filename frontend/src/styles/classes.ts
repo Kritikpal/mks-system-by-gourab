@@ -63,6 +63,7 @@ export const ui = {
   chatRowQuote: "mt-1 text-xs whitespace-pre-wrap",
   chatBar: "mt-1.5 flex items-center gap-2 text-xs whitespace-nowrap text-muted-foreground",
   chatMore: "w-full cursor-pointer border-t border-divider px-3 py-1.5 text-left text-xs text-link -outline-offset-2 outline-ring hover:bg-muted hover:text-link-hover focus-visible:outline-2",
+  chatDownload: "flex items-center justify-between gap-3 px-3 py-2",
   chatStarters: "flex flex-col items-start gap-2",
   chatStarter: "cursor-pointer rounded-lg border bg-card px-3 py-1.5 text-left outline-offset-2 outline-ring hover:bg-muted focus-visible:outline-2",
   shell: "flex min-h-svh flex-col bg-background md:h-svh md:flex-row md:overflow-hidden",

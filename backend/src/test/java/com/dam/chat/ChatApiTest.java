@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.dam.export.DataExport;
 import com.dam.progress.ProgressRepository;
 import com.dam.project.ProjectService;
 import com.dam.report.ReportRepository;
@@ -39,6 +40,7 @@ class ChatApiTest {
     @Autowired ReportRepository reports;
     @Autowired SettingsRepository settings;
     @Autowired ObjectMapper json;
+    @Autowired DataExport exports;
     @Value("${app.admin.email}") String adminEmail;
     @Value("${app.admin.password}") String adminPassword;
 
@@ -55,7 +57,34 @@ class ChatApiTest {
     }
 
     private ChatTools tools() {
-        return new ChatTools(projects, tasks, progress, reports, settings, json);
+        return new ChatTools(projects, tasks, progress, reports, settings, exports, json);
+    }
+
+    @Test
+    void exportToolsOfferADownloadCardAndNeverTheRows() {
+        long project = db.queryForObject("INSERT INTO project (title) VALUES ('Chat export') RETURNING id", Long.class);
+        db.update("""
+                INSERT INTO task (project_id, position, seq, wbs, outline_level, name, start, finish, duration_days)
+                VALUES (?, 0, 1, '1', 1, 'Late pour', now() - interval '20 days', now() - interval '5 days', 16)""", project);
+        ChatTools tools = tools();
+
+        String told = tools.exportData("delayedTasks", "", "", "", project, "", "", "");
+        assertTrue(told.contains("1 row"), told);
+        assertFalse(told.contains("Late pour"), "the rows go into the file, not through the model");
+        tools.exportProject(project);
+        List<ChatReply.Block> blocks = tools.blocks();
+        assertEquals(List.of("download", "download"), blocks.stream().map(ChatReply.Block::type).toList());
+        ChatTools.Download filtered = (ChatTools.Download) blocks.get(0).data();
+        assertEquals("/api/admin/export?dataset=delayedTasks&projectId=" + project, filtered.url());
+        assertEquals("Delayed tasks - Chat export", filtered.label());
+        assertEquals("/api/admin/projects/" + project + "/export", ((ChatTools.Download) blocks.get(1).data()).url());
+
+        // Nothing to export, an unknown list, or a missing project: a sentence for the model and no card.
+        ChatTools none = tools();
+        assertTrue(none.exportData("tasks", "no such task anywhere", "", "", project, "", "", "").contains("Nothing"));
+        assertTrue(none.exportData("passwords", "", "", "", 0, "", "", "").contains("tasks"));
+        assertTrue(none.exportProject(-1).contains("Project not found"));
+        assertTrue(none.blocks().isEmpty());
     }
 
     @Test
