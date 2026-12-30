@@ -52,6 +52,7 @@ export const ui = {
   chatLog: "flex min-h-0 flex-1 flex-col gap-stack overflow-y-auto px-card",
   chatUser: "ml-auto max-w-[85%] rounded-lg bg-primary px-card py-inline text-primary-foreground whitespace-pre-wrap",
   chatBot: "mr-auto max-w-[85%] rounded-lg bg-muted px-card py-inline text-foreground whitespace-pre-wrap",
+  chatStatus: "flex items-center gap-2 text-xs text-muted-foreground",
   chatForm: "flex items-end gap-inline border-t p-card",
   chatAnswer: "flex flex-col gap-inline",
   chatCard: "overflow-hidden rounded-lg border bg-card",
